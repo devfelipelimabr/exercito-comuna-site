@@ -11,8 +11,6 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads');
 const DATA_DIR = path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
-const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'comuna2026';
-const ALLOW_PASSWORD_LOGIN = process.env.ALLOW_PASSWORD_LOGIN === 'true';
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const GOOGLE_REDIRECT_URI = (process.env.GOOGLE_REDIRECT_URI || '').trim();
@@ -83,7 +81,6 @@ function createDefaultSiteConfig() {
 function createDefaultStore() {
   return {
     sessionSecret: crypto.randomBytes(32).toString('hex'),
-    adminAuth: null,
     siteConfig: createDefaultSiteConfig(),
     alistamentos: [],
     noticias: [],
@@ -141,7 +138,6 @@ function loadStore() {
 
     const normalized = {
       sessionSecret: parsed.sessionSecret || defaults.sessionSecret,
-      adminAuth: parsed.adminAuth || null,
       siteConfig: mergeDeep(defaults.siteConfig, parsed.siteConfig),
       alistamentos: Array.isArray(parsed.alistamentos)
         ? parsed.alistamentos.map((a) => ({
@@ -188,26 +184,6 @@ function saveStore(data) {
 
 let store = loadStore();
 
-// --- Password & Session Helpers ---
-function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return { salt, hash: derived };
-}
-
-function verifyPassword(password) {
-  if (typeof password !== 'string' || !password.length) return false;
-  if (store.adminAuth && store.adminAuth.salt && store.adminAuth.hash) {
-    const candidate = crypto.scryptSync(password, store.adminAuth.salt, 64);
-    const stored = Buffer.from(store.adminAuth.hash, 'hex');
-    if (candidate.length !== stored.length) return false;
-    return crypto.timingSafeEqual(candidate, stored);
-  }
-  const a = Buffer.from(password);
-  const b = Buffer.from(DEFAULT_ADMIN_PASSWORD);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
 // --- Session Revocation & OAuth Single-Use State Stores ---
 const revokedSessionNonces = new Map(); // nonce -> expMs
 const consumedOAuthStates = new Map(); // stateNonce -> expMs
@@ -230,12 +206,12 @@ function revokeSessionToken(token) {
   revokedSessionNonces.set(decoded.nonce, decoded.exp || Date.now() + SESSION_TTL_MS);
 }
 
-function signSessionToken(user = null) {
+function signSessionToken(user) {
   const payload = JSON.stringify({
     iat: Date.now(),
     exp: Date.now() + SESSION_TTL_MS,
     nonce: crypto.randomBytes(12).toString('hex'),
-    user: user || { email: 'admin', name: 'Administrador', picture: '', method: 'password' },
+    user,
   });
   const encoded = Buffer.from(payload).toString('base64url');
   const sig = crypto
@@ -290,20 +266,14 @@ function getSessionUser(req) {
   const cookies = parseCookies(req);
   if (!cookies[SESSION_COOKIE]) return null;
   const decoded = decodeSessionToken(cookies[SESSION_COOKIE]);
-  if (!decoded) return null;
-  return decoded.user || { email: 'admin', name: 'Administrador', picture: '', method: 'password' };
-}
-
-function isAdminAuthenticated(req) {
-  return Boolean(getSessionUser(req));
+  if (!decoded || !decoded.user || decoded.user.method !== 'google' || !decoded.user.email) {
+    return null;
+  }
+  return decoded.user;
 }
 
 function isGoogleOAuthConfigured() {
   return Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
-}
-
-function isPasswordLoginEnabled() {
-  return !isGoogleOAuthConfigured() || ALLOW_PASSWORD_LOGIN;
 }
 
 function createOAuthState() {
@@ -400,47 +370,6 @@ function redirect(res, location, extraHeaders = {}) {
     ...extraHeaders,
   });
   res.end();
-}
-
-function getClientIp(req) {
-  return (
-    req.headers['cf-connecting-ip']?.split(',')[0]?.trim() ||
-    req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
-    req.socket.remoteAddress ||
-    'local'
-  );
-}
-
-// Bounded login rate limiter per IP
-const loginAttempts = new Map();
-function checkRateLimit(ip) {
-  const now = Date.now();
-  const entry = loginAttempts.get(ip);
-  if (!entry || now > entry.resetAt) {
-    if (entry) loginAttempts.delete(ip);
-    return { allowed: true };
-  }
-  if (entry.count >= 8) {
-    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
-  }
-  return { allowed: true };
-}
-function recordFailedLogin(ip) {
-  const now = Date.now();
-  if (loginAttempts.size > 1000) {
-    for (const [k, v] of loginAttempts.entries()) {
-      if (now > v.resetAt) loginAttempts.delete(k);
-    }
-  }
-  const entry = loginAttempts.get(ip);
-  if (!entry || now > entry.resetAt) {
-    loginAttempts.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
-  } else {
-    entry.count += 1;
-  }
-}
-function clearFailedLogin(ip) {
-  loginAttempts.delete(ip);
 }
 
 // --- HTTP Helpers ---
@@ -741,7 +670,6 @@ async function handleApi(req, res, url) {
       authenticated: Boolean(user),
       user,
       googleEnabled: isGoogleOAuthConfigured(),
-      passwordLoginEnabled: isPasswordLoginEnabled(),
     };
     if (user) {
       payload.redirectUri = getGoogleRedirectUri(req);
@@ -847,45 +775,6 @@ async function handleApi(req, res, url) {
     }
   }
 
-  if (pathname === '/api/admin/login' && req.method === 'POST') {
-    if (!isPasswordLoginEnabled()) {
-      return sendJson(res, 403, {
-        ok: false,
-        error: 'Login por senha desativado. Utilize "Entrar com Google".',
-      });
-    }
-    if (!isSameOriginRequest(req)) {
-      return sendJson(res, 403, { ok: false, error: 'Origem da requisição não permitida.' });
-    }
-    const ip = getClientIp(req);
-    const rl = checkRateLimit(ip);
-    if (!rl.allowed) {
-      return sendJson(res, 429, {
-        ok: false,
-        error: `Muitas tentativas. Aguarde ${rl.retryAfterSec}s para tentar novamente.`,
-      });
-    }
-    try {
-      const body = await readJsonBody(req, 16 * 1024);
-      const password = typeof body.password === 'string' ? body.password : '';
-      if (!verifyPassword(password)) {
-        recordFailedLogin(ip);
-        return sendJson(res, 401, { ok: false, error: 'Senha inválida.' });
-      }
-      clearFailedLogin(ip);
-      const token = signSessionToken({
-        email: 'admin',
-        name: 'Administrador',
-        picture: '',
-        method: 'password',
-      });
-      const cookie = buildCookie(req, SESSION_COOKIE, token, Math.floor(SESSION_TTL_MS / 1000));
-      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
-    } catch {
-      return sendJson(res, 400, { ok: false, error: 'Requisição inválida.' });
-    }
-  }
-
   if (pathname === '/api/admin/logout' && req.method === 'POST') {
     if (!isSameOriginRequest(req)) {
       return sendJson(res, 403, { ok: false, error: 'Origem da requisição não permitida.' });
@@ -914,7 +803,6 @@ async function handleApi(req, res, url) {
         ...buildAdminOverview(),
         oauth: {
           googleEnabled: isGoogleOAuthConfigured(),
-          passwordLoginEnabled: isPasswordLoginEnabled(),
           redirectUri: getGoogleRedirectUri(req),
           allowedEmails: getAllowedAdminEmails(),
         },
@@ -964,44 +852,6 @@ async function handleApi(req, res, url) {
       });
       res.end(JSON.stringify(safeExport, null, 2));
       return;
-    }
-
-    // Change Admin Password
-    if (pathname === '/api/admin/password' && req.method === 'POST') {
-      if (!isPasswordLoginEnabled()) {
-        return sendJson(res, 403, {
-          ok: false,
-          error: 'Login por senha está desativado enquanto o Google OAuth é exclusivo.',
-        });
-      }
-      try {
-        const body = await readJsonBody(req, 16 * 1024);
-        const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
-        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-        if (!verifyPassword(currentPassword)) {
-          return sendJson(res, 400, { ok: false, error: 'A senha atual está incorreta.' });
-        }
-        if (newPassword.length < 6) {
-          return sendJson(res, 400, {
-            ok: false,
-            error: 'A nova senha deve ter pelo menos 6 caracteres.',
-          });
-        }
-        store.adminAuth = hashPassword(newPassword);
-        store.sessionSecret = crypto.randomBytes(32).toString('hex');
-        saveStore(store);
-
-        const token = signSessionToken(currentUser);
-        const cookie = buildCookie(req, SESSION_COOKIE, token, Math.floor(SESSION_TTL_MS / 1000));
-        return sendJson(
-          res,
-          200,
-          { ok: true, message: 'Senha atualizada com sucesso.' },
-          { 'Set-Cookie': cookie }
-        );
-      } catch {
-        return sendJson(res, 400, { ok: false, error: 'Erro ao atualizar senha.' });
-      }
     }
 
     // Upload image or PDF (base64 data URL)

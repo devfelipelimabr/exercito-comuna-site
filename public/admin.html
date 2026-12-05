@@ -41,31 +41,6 @@
         </div>
       </div>
 
-      <div id="password-login-block" class="form-grid" style="gap:1rem">
-        <div class="login-divider">ou entre com senha</div>
-
-        <form id="login-form" class="login-form" novalidate>
-          <div class="field">
-            <label for="login-password">Senha de acesso</label>
-            <div class="password-wrap">
-              <input
-                id="login-password"
-                class="input"
-                type="password"
-                autocomplete="current-password"
-                required
-                placeholder="Digite a senha do painel"
-              >
-              <button id="toggle-login-pass" class="password-toggle" type="button" aria-label="Mostrar senha">
-                Mostrar
-              </button>
-            </div>
-          </div>
-
-          <button id="login-submit" class="btn btn-primary" type="submit">Entrar com senha</button>
-        </form>
-      </div>
-
       <div class="login-footer">
         <a href="/">← Voltar para o site</a>
         <span>Sessão segura (7 dias)</span>
@@ -483,47 +458,21 @@
             </div>
           </article>
 
-          <div class="panel-grid-2">
-            <article id="password-change-card" class="card">
-              <div class="card-head">
-                <div>
-                  <h2 class="card-title">Alterar senha do painel</h2>
-                  <p class="card-subtitle">Armazenada com hash criptográfico (scrypt)</p>
-                </div>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Backup dos dados</h2>
+                <p class="card-subtitle">Exporte todos os alistamentos, notícias, enquetes e configurações</p>
               </div>
-              <form id="password-form" class="form-grid">
-                <div class="field">
-                  <label for="pass-current">Senha atual</label>
-                  <input id="pass-current" class="input" type="password" required autocomplete="current-password">
-                </div>
-                <div class="field">
-                  <label for="pass-new">Nova senha (mín. 6 caracteres)</label>
-                  <input id="pass-new" class="input" type="password" required minlength="6" autocomplete="new-password">
-                </div>
-                <div class="field">
-                  <label for="pass-confirm">Confirmar nova senha</label>
-                  <input id="pass-confirm" class="input" type="password" required minlength="6" autocomplete="new-password">
-                </div>
-                <button class="btn btn-primary" type="submit">Atualizar senha</button>
-              </form>
-            </article>
-
-            <article class="card">
-              <div class="card-head">
-                <div>
-                  <h2 class="card-title">Backup dos dados</h2>
-                  <p class="card-subtitle">Exporte todos os alistamentos, notícias, enquetes e configurações</p>
-                </div>
-              </div>
-              <p style="margin:0;color:var(--marca-areia)">
-                Faça backups periódicos em JSON antes de grandes atualizações ou alterações estruturais no servidor.
-              </p>
-              <div class="toolbar-group">
-                <a class="btn btn-gold" href="/api/admin/backup" download>Baixar backup (.json)</a>
-                <button id="btn-export-csv-sys" class="btn btn-ghost" type="button">Exportar alistamentos (.csv)</button>
-              </div>
-            </article>
-          </div>
+            </div>
+            <p style="margin:0;color:var(--marca-areia)">
+              Faça backups periódicos em JSON antes de grandes atualizações ou alterações estruturais no servidor.
+            </p>
+            <div class="toolbar-group">
+              <a class="btn btn-gold" href="/api/admin/backup" download>Baixar backup (.json)</a>
+              <button id="btn-export-csv-sys" class="btn btn-ghost" type="button">Exportar alistamentos (.csv)</button>
+            </div>
+          </article>
         </section>
       </main>
     </div>

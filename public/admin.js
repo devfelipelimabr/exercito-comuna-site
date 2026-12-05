@@ -121,7 +121,6 @@
   function showLogin() {
     loginScreen.hidden = false;
     adminShell.hidden = true;
-    document.getElementById('login-password').focus();
   }
 
   function showShell() {
@@ -585,42 +584,6 @@
   }
 
   // --- Event Listeners ---
-  document.getElementById('toggle-login-pass').addEventListener('click', (e) => {
-    const inp = document.getElementById('login-password');
-    const isPass = inp.type === 'password';
-    inp.type = isPass ? 'text' : 'password';
-    e.currentTarget.textContent = isPass ? 'Ocultar' : 'Mostrar';
-  });
-
-  document.getElementById('login-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const errEl = document.getElementById('login-error');
-    const btn = document.getElementById('login-submit');
-    errEl.textContent = '';
-    errEl.hidden = true;
-    btn.disabled = true;
-    btn.textContent = 'Entrando...';
-
-    const { res, data } = await api('/api/admin/login', {
-      method: 'POST',
-      body: JSON.stringify({ password: document.getElementById('login-password').value }),
-    });
-
-    btn.disabled = false;
-    btn.textContent = 'Entrar com senha';
-
-    if (!res.ok || !data.ok) {
-      errEl.textContent = data.error || 'Senha inválida.';
-      errEl.hidden = false;
-      return;
-    }
-
-    document.getElementById('login-password').value = '';
-    showShell();
-    await loadOverview(true);
-    toast('Bem-vindo ao painel administrativo.', 'success');
-  });
-
   document.getElementById('btn-logout').addEventListener('click', async () => {
     await api('/api/admin/logout', { method: 'POST' });
     showLogin();
@@ -890,30 +853,6 @@
     loadOverview(true);
   });
 
-  // Password Change
-  document.getElementById('password-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const currentPassword = document.getElementById('pass-current').value;
-    const newPassword = document.getElementById('pass-new').value;
-    const confirm = document.getElementById('pass-confirm').value;
-
-    if (newPassword !== confirm) {
-      toast('A confirmação de senha não confere.', 'error');
-      return;
-    }
-
-    const { res, data } = await api('/api/admin/password', {
-      method: 'POST',
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-    if (!res.ok || !data.ok) {
-      toast(data.error || 'Não foi possível alterar a senha.', 'error');
-      return;
-    }
-    e.target.reset();
-    toast('Senha alterada com sucesso!', 'success');
-  });
-
   // Google OAuth settings handlers
   const btnCopyRedirect = document.getElementById('btn-copy-redirect');
   if (btnCopyRedirect) {
@@ -1004,16 +943,11 @@
     if (res.ok) {
       state.oauth = {
         googleEnabled: Boolean(data.googleEnabled),
-        passwordLoginEnabled: data.passwordLoginEnabled !== false,
         redirectUri: data.redirectUri || '',
         allowedEmails: data.allowedEmails || [],
       };
       const googleBtn = document.getElementById('btn-google-login');
       const setupHint = document.getElementById('google-setup-hint');
-      const passBlock = document.getElementById('password-login-block');
-      const passCard = document.getElementById('password-change-card');
-      if (passBlock) passBlock.hidden = !state.oauth.passwordLoginEnabled;
-      if (passCard) passCard.hidden = !state.oauth.passwordLoginEnabled;
       if (googleBtn && setupHint) {
         if (!data.googleEnabled) {
           googleBtn.classList.add('is-disabled');

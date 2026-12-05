@@ -112,39 +112,6 @@ select {
   text-transform: uppercase;
 }
 
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.password-wrap {
-  position: relative;
-  display: flex;
-}
-
-.password-wrap input {
-  padding-right: 4.5rem;
-}
-
-.password-toggle {
-  position: absolute;
-  right: 0.5rem;
-  top: 50%;
-  transform: translateY(-50%);
-  background: transparent;
-  border: 0;
-  color: var(--marca-taupe);
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0.35rem 0.5rem;
-}
-
-.password-toggle:hover {
-  color: var(--marca-ouro);
-}
-
 .login-footer {
   border-top: 1px solid var(--marca-borda);
   padding-top: 1rem;
@@ -182,24 +149,6 @@ select {
 .btn-google.is-disabled {
   opacity: 0.55;
   pointer-events: none;
-}
-
-.login-divider {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  color: var(--marca-taupe);
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 1.5px;
-}
-
-.login-divider::before,
-.login-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background-color: var(--marca-borda);
 }
 
 .oauth-notice {
