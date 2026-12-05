@@ -159,6 +159,106 @@ select {
   color: var(--marca-ouro);
 }
 
+.btn-google {
+  width: 100%;
+  min-height: 46px;
+  background-color: var(--marca-creme);
+  color: var(--marca-fundo);
+  border: 1px solid var(--marca-creme);
+  font-weight: 600;
+  font-size: 0.98rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-google:hover:not(.is-disabled) {
+  background-color: #fff3d6;
+}
+
+.btn-google.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--marca-taupe);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background-color: var(--marca-borda);
+}
+
+.oauth-notice {
+  border: 1px dashed var(--marca-borda-forte);
+  background-color: var(--marca-fundo);
+  padding: 0.75rem 0.9rem;
+  font-size: 0.84rem;
+  color: var(--marca-taupe);
+  line-height: 1.45;
+}
+
+.oauth-notice code {
+  color: var(--marca-ouro);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+.sidebar-user {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--marca-borda);
+  background-color: var(--marca-fundo);
+  margin-bottom: 0.25rem;
+}
+
+.sidebar-user img {
+  width: 30px;
+  height: 30px;
+  object-fit: cover;
+  border: 1px solid var(--marca-borda-forte);
+  flex-shrink: 0;
+}
+
+.sidebar-user-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-user-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--marca-creme);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-user-email {
+  font-size: 0.74rem;
+  color: var(--marca-taupe);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* --- App Shell --- */
 .admin-shell {
   min-height: 100dvh;

@@ -912,6 +912,42 @@
     toast('Senha alterada com sucesso!', 'success');
   });
 
+  // Google OAuth settings handlers
+  const btnCopyRedirect = document.getElementById('btn-copy-redirect');
+  if (btnCopyRedirect) {
+    btnCopyRedirect.addEventListener('click', async () => {
+      const val = document.getElementById('oauth-redirect-uri')?.value || '';
+      if (!val) return;
+      try {
+        await navigator.clipboard.writeText(val);
+        toast('URI de redirecionamento copiada!', 'success');
+      } catch {
+        toast('Selecione e copie a URI manualmente.', 'error');
+      }
+    });
+  }
+
+  const oauthEmailsForm = document.getElementById('oauth-emails-form');
+  if (oauthEmailsForm) {
+    oauthEmailsForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const emails = (document.getElementById('oauth-allowed-emails')?.value || '')
+        .split(/[\n,]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const { res, data } = await api('/api/admin/oauth-emails', {
+        method: 'PUT',
+        body: JSON.stringify({ emails }),
+      });
+      if (!res.ok || !data.ok) {
+        toast(data.error || 'Erro ao salvar e-mails autorizados.', 'error');
+        return;
+      }
+      toast('E-mails Google autorizados atualizados!', 'success');
+      loadOverview(true);
+    });
+  }
+
   // Modal close handlers
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
@@ -934,14 +970,56 @@
   });
 
   // --- Boot ---
+  function handleOAuthQueryError() {
+    const params = new URLSearchParams(window.location.search);
+    const err = params.get('auth_error');
+    if (!err) return;
+    const email = params.get('email') || '';
+    const errEl = document.getElementById('login-error');
+    const messages = {
+      unauthorized_email: email
+        ? `A conta Google ${email} não tem permissão para acessar este painel.`
+        : 'Esta conta Google não tem permissão para acessar este painel.',
+      google_not_configured:
+        'Google OAuth ainda não foi configurado nas variáveis de ambiente da Discloud.',
+      oauth_unverified: 'O e-mail da conta Google precisa estar verificado.',
+      oauth_token_failed: 'Falha ao validar credenciais com o Google. Verifique Client ID/Secret e Redirect URI.',
+      oauth_failed: 'Login com Google cancelado ou inválido. Tente novamente.',
+    };
+    if (errEl) errEl.textContent = messages[err] || 'Não foi possível concluir o login com Google.';
+    window.history.replaceState({}, '', '/admin');
+  }
+
   resetPollOptionBuilder(['', '']);
   (async () => {
+    handleOAuthQueryError();
     const { res, data } = await api('/api/admin/session');
-    if (res.ok && data.authenticated) {
-      showShell();
-      await loadOverview(true);
-    } else {
-      showLogin();
+    if (res.ok) {
+      state.oauth = {
+        googleEnabled: Boolean(data.googleEnabled),
+        redirectUri: data.redirectUri || '',
+        allowedEmails: data.allowedEmails || [],
+      };
+      const googleBtn = document.getElementById('btn-google-login');
+      const setupHint = document.getElementById('google-setup-hint');
+      if (googleBtn && setupHint) {
+        if (!data.googleEnabled) {
+          googleBtn.classList.add('is-disabled');
+          googleBtn.setAttribute('aria-disabled', 'true');
+          setupHint.hidden = false;
+        } else {
+          googleBtn.classList.remove('is-disabled');
+          googleBtn.removeAttribute('aria-disabled');
+          setupHint.hidden = true;
+        }
+      }
+      if (data.authenticated) {
+        renderSessionUser(data.user);
+        showShell();
+        await loadOverview(true);
+        return;
+      }
     }
+    showLogin();
   })();
 })();

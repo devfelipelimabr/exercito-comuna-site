@@ -12,7 +12,15 @@ const UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads');
 const DATA_DIR = path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'comuna2026';
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+const GOOGLE_REDIRECT_URI = (process.env.GOOGLE_REDIRECT_URI || '').trim();
+const DEFAULT_ALLOWED_EMAILS = (process.env.ADMIN_ALLOWED_EMAILS || 'felipelima85@gmail.com')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
 const SESSION_COOKIE = 'ec_admin_session';
+const OAUTH_STATE_COOKIE = 'ec_oauth_state';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 const MIME_TYPES = {
@@ -200,11 +208,12 @@ function verifyPassword(password) {
   return crypto.timingSafeEqual(a, b);
 }
 
-function signSessionToken() {
+function signSessionToken(user = null) {
   const payload = JSON.stringify({
     iat: Date.now(),
     exp: Date.now() + SESSION_TTL_MS,
     nonce: crypto.randomBytes(8).toString('hex'),
+    user: user || { email: 'admin', name: 'Administrador', picture: '', method: 'password' },
   });
   const encoded = Buffer.from(payload).toString('base64url');
   const sig = crypto
@@ -214,22 +223,23 @@ function signSessionToken() {
   return `${encoded}.${sig}`;
 }
 
-function verifySessionToken(token) {
-  if (typeof token !== 'string' || !token.includes('.')) return false;
+function decodeSessionToken(token) {
+  if (typeof token !== 'string' || !token.includes('.')) return null;
   const [encoded, sig] = token.split('.');
-  if (!encoded || !sig) return false;
+  if (!encoded || !sig) return null;
   const expected = crypto
     .createHmac('sha256', store.sessionSecret)
     .update(encoded)
     .digest('base64url');
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    return typeof parsed.exp === 'number' && parsed.exp > Date.now();
+    if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null;
+    return parsed;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -246,16 +256,58 @@ function parseCookies(req) {
   return cookies;
 }
 
-function isAdminAuthenticated(req) {
+function getSessionUser(req) {
   const cookies = parseCookies(req);
-  if (cookies[SESSION_COOKIE] && verifySessionToken(cookies[SESSION_COOKIE])) {
-    return true;
+  if (cookies[SESSION_COOKIE]) {
+    const decoded = decodeSessionToken(cookies[SESSION_COOKIE]);
+    if (decoded) {
+      return decoded.user || { email: 'admin', name: 'Administrador', picture: '', method: 'password' };
+    }
   }
   const headerPass = req.headers['x-admin-password'];
   if (typeof headerPass === 'string' && verifyPassword(headerPass)) {
-    return true;
+    return { email: 'admin', name: 'Administrador', picture: '', method: 'password' };
   }
-  return false;
+  return null;
+}
+
+function isAdminAuthenticated(req) {
+  return Boolean(getSessionUser(req));
+}
+
+function isGoogleOAuthConfigured() {
+  return Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
+}
+
+function getAllowedAdminEmails() {
+  const custom = Array.isArray(store.allowedAdminEmails) ? store.allowedAdminEmails : [];
+  const merged = [...new Set([...DEFAULT_ALLOWED_EMAILS, ...custom.map((e) => String(e).trim().toLowerCase())])].filter(Boolean);
+  return merged.length ? merged : ['felipelima85@gmail.com'];
+}
+
+function getRequestOrigin(req) {
+  const proto = req.headers['x-forwarded-proto']?.split(',')[0]?.trim() || 'http';
+  const host = req.headers['x-forwarded-host']?.split(',')[0]?.trim() || req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+function getGoogleRedirectUri(req) {
+  if (GOOGLE_REDIRECT_URI) return GOOGLE_REDIRECT_URI;
+  return `${getRequestOrigin(req)}/api/admin/auth/google/callback`;
+}
+
+function buildCookie(req, name, value, maxAgeSec) {
+  const isHttps = req.headers['x-forwarded-proto'] === 'https';
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isHttps ? '; Secure' : ''}`;
+}
+
+function redirect(res, location, extraHeaders = {}) {
+  res.writeHead(302, {
+    Location: location,
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  });
+  res.end();
 }
 
 // Simple login rate limiter per IP
@@ -570,7 +622,117 @@ async function handleApi(req, res, url) {
 
   // --- Admin Auth Endpoints ---
   if (pathname === '/api/admin/session' && req.method === 'GET') {
-    return sendJson(res, 200, { authenticated: isAdminAuthenticated(req) });
+    const user = getSessionUser(req);
+    return sendJson(res, 200, {
+      authenticated: Boolean(user),
+      user,
+      googleEnabled: isGoogleOAuthConfigured(),
+      redirectUri: getGoogleRedirectUri(req),
+      allowedEmails: getAllowedAdminEmails(),
+    });
+  }
+
+  if (pathname === '/api/admin/auth/google' && req.method === 'GET') {
+    if (!isGoogleOAuthConfigured()) {
+      return redirect(res, '/admin?auth_error=google_not_configured');
+    }
+    const stateToken = crypto.randomBytes(24).toString('hex');
+    const params = new URLSearchParams({
+      client_id: GOOGLE_CLIENT_ID,
+      redirect_uri: getGoogleRedirectUri(req),
+      response_type: 'code',
+      scope: 'openid email profile',
+      state: stateToken,
+      prompt: 'select_account',
+      access_type: 'online',
+    });
+    const stateCookie = buildCookie(req, OAUTH_STATE_COOKIE, stateToken, 600);
+    return redirect(
+      res,
+      `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      { 'Set-Cookie': stateCookie }
+    );
+  }
+
+  if (pathname === '/api/admin/auth/google/callback' && req.method === 'GET') {
+    const clearStateCookie = buildCookie(req, OAUTH_STATE_COOKIE, '', 0);
+    if (!isGoogleOAuthConfigured()) {
+      return redirect(res, '/admin?auth_error=google_not_configured', {
+        'Set-Cookie': clearStateCookie,
+      });
+    }
+
+    const oauthError = searchParams.get('error');
+    const code = searchParams.get('code') || '';
+    const stateParam = searchParams.get('state') || '';
+    const cookies = parseCookies(req);
+    const expectedState = cookies[OAUTH_STATE_COOKIE] || '';
+
+    if (oauthError || !code || !stateParam || !expectedState || stateParam !== expectedState) {
+      return redirect(res, '/admin?auth_error=oauth_failed', {
+        'Set-Cookie': clearStateCookie,
+      });
+    }
+
+    try {
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: GOOGLE_CLIENT_ID,
+          client_secret: GOOGLE_CLIENT_SECRET,
+          redirect_uri: getGoogleRedirectUri(req),
+          grant_type: 'authorization_code',
+        }),
+      });
+      const tokenData = await tokenRes.json();
+      if (!tokenRes.ok || !tokenData.access_token) {
+        return redirect(res, '/admin?auth_error=oauth_token_failed', {
+          'Set-Cookie': clearStateCookie,
+        });
+      }
+
+      const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      const profile = await userRes.json();
+      const email = String(profile.email || '').trim().toLowerCase();
+      const allowed = getAllowedAdminEmails();
+
+      if (!userRes.ok || !email || !profile.email_verified) {
+        return redirect(res, '/admin?auth_error=oauth_unverified', {
+          'Set-Cookie': clearStateCookie,
+        });
+      }
+
+      if (!allowed.includes(email)) {
+        return redirect(res, `/admin?auth_error=unauthorized_email&email=${encodeURIComponent(email)}`, {
+          'Set-Cookie': clearStateCookie,
+        });
+      }
+
+      const sessionToken = signSessionToken({
+        email,
+        name: String(profile.name || email),
+        picture: String(profile.picture || ''),
+        method: 'google',
+      });
+      const sessionCookie = buildCookie(
+        req,
+        SESSION_COOKIE,
+        sessionToken,
+        Math.floor(SESSION_TTL_MS / 1000)
+      );
+      return redirect(res, '/admin', {
+        'Set-Cookie': [clearStateCookie, sessionCookie],
+      });
+    } catch (err) {
+      console.error('Erro no callback Google OAuth:', err.message);
+      return redirect(res, '/admin?auth_error=oauth_failed', {
+        'Set-Cookie': clearStateCookie,
+      });
+    }
   }
 
   if (pathname === '/api/admin/login' && req.method === 'POST') {
@@ -590,10 +752,13 @@ async function handleApi(req, res, url) {
         return sendJson(res, 401, { ok: false, error: 'Senha inválida.' });
       }
       clearFailedLogin(ip);
-      const token = signSessionToken();
-      const maxAge = Math.floor(SESSION_TTL_MS / 1000);
-      const isHttps = req.headers['x-forwarded-proto'] === 'https';
-      const cookie = `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps ? '; Secure' : ''}`;
+      const token = signSessionToken({
+        email: 'admin',
+        name: 'Administrador',
+        picture: '',
+        method: 'password',
+      });
+      const cookie = buildCookie(req, SESSION_COOKIE, token, Math.floor(SESSION_TTL_MS / 1000));
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
     } catch {
       return sendJson(res, 400, { ok: false, error: 'Requisição inválida.' });
@@ -601,7 +766,7 @@ async function handleApi(req, res, url) {
   }
 
   if (pathname === '/api/admin/logout' && req.method === 'POST') {
-    const cookie = `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+    const cookie = buildCookie(req, SESSION_COOKIE, '', 0);
     return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
   }
 
@@ -613,7 +778,38 @@ async function handleApi(req, res, url) {
 
     // Overview
     if (pathname === '/api/admin/overview' && req.method === 'GET') {
-      return sendJson(res, 200, buildAdminOverview());
+      return sendJson(res, 200, {
+        ...buildAdminOverview(),
+        oauth: {
+          googleEnabled: isGoogleOAuthConfigured(),
+          redirectUri: getGoogleRedirectUri(req),
+          allowedEmails: getAllowedAdminEmails(),
+        },
+      });
+    }
+
+    // Update allowed Google OAuth admin emails
+    if (pathname === '/api/admin/oauth-emails' && req.method === 'PUT') {
+      try {
+        const body = await readJsonBody(req, 16 * 1024);
+        const rawList = Array.isArray(body.emails) ? body.emails : [];
+        const valid = [...new Set(
+          rawList
+            .map((e) => String(e || '').trim().toLowerCase())
+            .filter((e) => isValidEmail(e))
+        )];
+        if (!valid.length) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'Mantenha pelo menos um e-mail válido autorizado.',
+          });
+        }
+        store.allowedAdminEmails = valid;
+        saveStore(store);
+        return sendJson(res, 200, { ok: true, allowedEmails: getAllowedAdminEmails() });
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'Lista de e-mails inválida.' });
+      }
     }
 
     // Backup JSON download
