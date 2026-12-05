@@ -14,7 +14,8 @@ const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const GOOGLE_REDIRECT_URI = (process.env.GOOGLE_REDIRECT_URI || '').trim();
-const DEFAULT_ALLOWED_EMAILS = (process.env.ADMIN_ALLOWED_EMAILS || 'felipelima85@gmail.com')
+const OWNER_EMAIL = 'felipelima85@gmail.com';
+const DEFAULT_ALLOWED_EMAILS = (process.env.ADMIN_ALLOWED_EMAILS || OWNER_EMAIL)
   .split(',')
   .map((e) => e.trim().toLowerCase())
   .filter(Boolean);
@@ -121,6 +122,66 @@ function mergeDeep(target, source) {
   return out;
 }
 
+function ensureAdminUsers(rawUsers, legacyEmails = []) {
+  const byEmail = new Map();
+  const nowIso = new Date().toISOString();
+
+  if (Array.isArray(rawUsers)) {
+    rawUsers.forEach((u) => {
+      const email = String(u?.email || '').trim().toLowerCase();
+      if (!email) return;
+      const isOwner = email === OWNER_EMAIL;
+      byEmail.set(email, {
+        email,
+        nome: String(u?.nome || (isOwner ? 'Felipe Lima' : '')).trim().slice(0, 120),
+        cargo: String(u?.cargo || (isOwner ? 'Administrador Principal' : 'Administrador')).trim().slice(0, 80),
+        ativo: isOwner ? true : u?.ativo !== false,
+        protegido: isOwner,
+        adicionadoEm: u?.adicionadoEm || nowIso,
+        ultimoAcessoEm: u?.ultimoAcessoEm || null,
+      });
+    });
+  }
+
+  const seedEmails = [...DEFAULT_ALLOWED_EMAILS, ...(Array.isArray(legacyEmails) ? legacyEmails : [])];
+  seedEmails.forEach((raw) => {
+    const email = String(raw || '').trim().toLowerCase();
+    if (!email || byEmail.has(email)) return;
+    const isOwner = email === OWNER_EMAIL;
+    byEmail.set(email, {
+      email,
+      nome: isOwner ? 'Felipe Lima' : '',
+      cargo: isOwner ? 'Administrador Principal' : 'Administrador',
+      ativo: true,
+      protegido: isOwner,
+      adicionadoEm: nowIso,
+      ultimoAcessoEm: null,
+    });
+  });
+
+  if (!byEmail.has(OWNER_EMAIL)) {
+    byEmail.set(OWNER_EMAIL, {
+      email: OWNER_EMAIL,
+      nome: 'Felipe Lima',
+      cargo: 'Administrador Principal',
+      ativo: true,
+      protegido: true,
+      adicionadoEm: nowIso,
+      ultimoAcessoEm: null,
+    });
+  } else {
+    const owner = byEmail.get(OWNER_EMAIL);
+    owner.ativo = true;
+    owner.protegido = true;
+  }
+
+  return Array.from(byEmail.values()).sort((a, b) => {
+    if (a.protegido && !b.protegido) return -1;
+    if (!a.protegido && b.protegido) return 1;
+    return new Date(b.adicionadoEm || 0) - new Date(a.adicionadoEm || 0);
+  });
+}
+
 function loadStore() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -128,6 +189,7 @@ function loadStore() {
 
     if (!fs.existsSync(STORE_PATH)) {
       const initial = createDefaultStore();
+      initial.adminUsers = ensureAdminUsers([], DEFAULT_ALLOWED_EMAILS);
       saveStore(initial);
       return initial;
     }
@@ -139,6 +201,7 @@ function loadStore() {
     const normalized = {
       sessionSecret: parsed.sessionSecret || defaults.sessionSecret,
       siteConfig: mergeDeep(defaults.siteConfig, parsed.siteConfig),
+      adminUsers: ensureAdminUsers(parsed.adminUsers, parsed.allowedAdminEmails),
       alistamentos: Array.isArray(parsed.alistamentos)
         ? parsed.alistamentos.map((a) => ({
             id: a.id || crypto.randomUUID(),
@@ -171,7 +234,9 @@ function loadStore() {
     return normalized;
   } catch (err) {
     console.error('Erro ao carregar dados, usando padrão:', err.message);
-    return createDefaultStore();
+    const fallback = createDefaultStore();
+    fallback.adminUsers = ensureAdminUsers([], DEFAULT_ALLOWED_EMAILS);
+    return fallback;
   }
 }
 
@@ -269,6 +334,10 @@ function getSessionUser(req) {
   if (!decoded || !decoded.user || decoded.user.method !== 'google' || !decoded.user.email) {
     return null;
   }
+  const email = String(decoded.user.email).trim().toLowerCase();
+  if (!getAllowedAdminEmails().includes(email)) {
+    return null;
+  }
   return decoded.user;
 }
 
@@ -309,9 +378,10 @@ function consumeOAuthState(stateParam) {
 }
 
 function getAllowedAdminEmails() {
-  const custom = Array.isArray(store.allowedAdminEmails) ? store.allowedAdminEmails : [];
-  const merged = [...new Set([...DEFAULT_ALLOWED_EMAILS, ...custom.map((e) => String(e).trim().toLowerCase())])].filter(Boolean);
-  return merged.length ? merged : ['felipelima85@gmail.com'];
+  const active = (Array.isArray(store.adminUsers) ? store.adminUsers : [])
+    .filter((u) => u && u.email && (u.ativo !== false || u.email === OWNER_EMAIL))
+    .map((u) => String(u.email).trim().toLowerCase());
+  return [...new Set([OWNER_EMAIL, ...active])];
 }
 
 function getRequestOrigin(req) {
@@ -454,6 +524,9 @@ function buildAdminOverview() {
     ? poll.opcoes.reduce((acc, opt) => acc + (Number(opt.votos) || 0), 0)
     : 0;
 
+  const usuarios = ensureAdminUsers(store.adminUsers);
+  const totalUsuariosAtivos = usuarios.filter((u) => u.ativo).length;
+
   return {
     ok: true,
     stats: {
@@ -464,7 +537,9 @@ function buildAdminOverview() {
       totalVotosEnquete: totalVotos,
       enqueteAtiva: Boolean(poll && poll.ativa),
       alistamentoAberto: Boolean(store.siteConfig.alistamento.aberto),
+      totalUsuariosAtivos,
     },
+    usuarios,
     alistamentos: [...store.alistamentos].sort(
       (a, b) => new Date(b.criadoEm || 0) - new Date(a.criadoEm || 0)
     ),
@@ -753,9 +828,19 @@ async function handleApi(req, res, url) {
         return redirect(res, `/admin?auth_error=unauthorized_email&email=${encodeURIComponent(email)}`);
       }
 
+      // Update user's last access timestamp and name if missing
+      const existingUser = store.adminUsers.find((u) => u.email === email);
+      if (existingUser) {
+        existingUser.ultimoAcessoEm = new Date().toISOString();
+        if (!existingUser.nome && profile.name) {
+          existingUser.nome = String(profile.name).trim().slice(0, 120);
+        }
+        saveStore(store);
+      }
+
       const sessionToken = signSessionToken({
         email,
-        name: String(profile.name || email),
+        name: String(profile.name || existingUser?.nome || email),
         picture: sanitizeSafeUrl(String(profile.picture || '')),
         method: 'google',
       });
@@ -809,27 +894,88 @@ async function handleApi(req, res, url) {
       });
     }
 
-    // Update allowed Google OAuth admin emails
-    if (pathname === '/api/admin/oauth-emails' && req.method === 'PUT') {
+    // --- Admin Users CRUD (OWNER_EMAIL is undeletable) ---
+    if (pathname === '/api/admin/usuarios' && req.method === 'GET') {
+      store.adminUsers = ensureAdminUsers(store.adminUsers);
+      return sendJson(res, 200, { ok: true, usuarios: store.adminUsers });
+    }
+
+    if (pathname === '/api/admin/usuarios' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req, 16 * 1024);
-        const rawList = Array.isArray(body.emails) ? body.emails : [];
-        const valid = [...new Set(
-          rawList
-            .map((e) => String(e || '').trim().toLowerCase())
-            .filter((e) => isValidEmail(e))
-        )];
-        if (!valid.length) {
-          return sendJson(res, 400, {
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        const nome = typeof body.nome === 'string' ? body.nome.trim().slice(0, 120) : '';
+        const cargo = typeof body.cargo === 'string' && body.cargo.trim()
+          ? body.cargo.trim().slice(0, 80)
+          : 'Administrador';
+
+        if (!isValidEmail(email)) {
+          return sendJson(res, 400, { ok: false, error: 'Informe um e-mail Google válido.' });
+        }
+        if (store.adminUsers.some((u) => u.email === email)) {
+          return sendJson(res, 409, { ok: false, error: 'Este usuário já está cadastrado.' });
+        }
+
+        const newUser = {
+          email,
+          nome,
+          cargo,
+          ativo: true,
+          protegido: email === OWNER_EMAIL,
+          adicionadoEm: new Date().toISOString(),
+          ultimoAcessoEm: null,
+        };
+        store.adminUsers = ensureAdminUsers([...store.adminUsers, newUser]);
+        saveStore(store);
+        return sendJson(res, 201, { ok: true, usuario: newUser, usuarios: store.adminUsers });
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'Dados inválidos para usuário.' });
+      }
+    }
+
+    if (pathname.startsWith('/api/admin/usuarios/')) {
+      const targetEmail = decodeURIComponent(pathname.replace('/api/admin/usuarios/', '')).trim().toLowerCase();
+      const idx = store.adminUsers.findIndex((u) => u.email === targetEmail);
+      if (idx === -1) {
+        return sendJson(res, 404, { ok: false, error: 'Usuário não encontrado.' });
+      }
+
+      if (req.method === 'PATCH') {
+        try {
+          const body = await readJsonBody(req, 16 * 1024);
+          const user = store.adminUsers[idx];
+          if (targetEmail === OWNER_EMAIL && body.ativo === false) {
+            return sendJson(res, 403, {
+              ok: false,
+              error: `O usuário principal ${OWNER_EMAIL} não pode ser desativado.`,
+            });
+          }
+          if (typeof body.nome === 'string') user.nome = body.nome.trim().slice(0, 120);
+          if (typeof body.cargo === 'string' && body.cargo.trim()) {
+            user.cargo = body.cargo.trim().slice(0, 80);
+          }
+          if (typeof body.ativo === 'boolean' && targetEmail !== OWNER_EMAIL) {
+            user.ativo = body.ativo;
+          }
+          store.adminUsers = ensureAdminUsers(store.adminUsers);
+          saveStore(store);
+          return sendJson(res, 200, { ok: true, usuario: user, usuarios: store.adminUsers });
+        } catch {
+          return sendJson(res, 400, { ok: false, error: 'Dados inválidos.' });
+        }
+      }
+
+      if (req.method === 'DELETE') {
+        if (targetEmail === OWNER_EMAIL) {
+          return sendJson(res, 403, {
             ok: false,
-            error: 'Mantenha pelo menos um e-mail válido autorizado.',
+            error: `O usuário principal ${OWNER_EMAIL} é inexcluível.`,
           });
         }
-        store.allowedAdminEmails = valid;
+        store.adminUsers.splice(idx, 1);
+        store.adminUsers = ensureAdminUsers(store.adminUsers);
         saveStore(store);
-        return sendJson(res, 200, { ok: true, allowedEmails: getAllowedAdminEmails() });
-      } catch {
-        return sendJson(res, 400, { ok: false, error: 'Lista de e-mails inválida.' });
+        return sendJson(res, 200, { ok: true, usuarios: store.adminUsers });
       }
     }
 
@@ -838,6 +984,7 @@ async function handleApi(req, res, url) {
       const safeExport = {
         exportedAt: new Date().toISOString(),
         siteConfig: store.siteConfig,
+        adminUsers: store.adminUsers,
         alistamentos: store.alistamentos,
         noticias: store.noticias,
         enquete: store.enquete,

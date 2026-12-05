@@ -102,6 +102,14 @@
           </span>
         </button>
 
+        <button class="nav-item" type="button" data-tab="usuarios">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5Z"/><path d="M20 21a8 8 0 0 0-16 0"/></svg>
+            <span>Usuários</span>
+          </span>
+          <span id="badge-usuarios" class="nav-badge">1</span>
+        </button>
+
         <button class="nav-item" type="button" data-tab="sistema">
           <span class="nav-item-left">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
@@ -436,6 +444,46 @@
           </form>
         </section>
 
+        <!-- TAB: Usuários -->
+        <section id="tab-usuarios" data-panel="usuarios" class="form-grid" hidden>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Usuários administrativos</h2>
+                <p class="card-subtitle">Contas Google autorizadas a acessar o painel. O usuário principal não pode ser excluído nem desativado.</p>
+              </div>
+              <button id="btn-add-usuario" class="btn btn-gold btn-sm" type="button">+ Adicionar usuário</button>
+            </div>
+
+            <div class="toolbar">
+              <div class="filter-controls">
+                <input id="filter-usuario-search" class="input" type="search" placeholder="Buscar por nome, e-mail ou função...">
+                <select id="filter-usuario-status" class="select">
+                  <option value="todos">Todos os status</option>
+                  <option value="ativo">Ativos</option>
+                  <option value="inativo">Inativos</option>
+                </select>
+              </div>
+              <span id="usuarios-filter-count" class="field-hint">0 usuários</span>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Usuário</th>
+                    <th>Função</th>
+                    <th>Status</th>
+                    <th>Último acesso</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="usuarios-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
         <!-- TAB: Segurança & Backup -->
         <section id="tab-sistema" data-panel="sistema" class="form-grid" hidden>
           <article class="card">
@@ -457,13 +505,13 @@
                 <span class="field-hint">Variáveis na Discloud: <code>GOOGLE_CLIENT_ID</code> e <code>GOOGLE_CLIENT_SECRET</code></span>
               </div>
 
-              <form id="oauth-emails-form" class="field">
-                <label for="oauth-allowed-emails">E-mails Google autorizados (um por linha)</label>
-                <textarea id="oauth-allowed-emails" class="textarea mono" style="min-height:76px" placeholder="felipelima85@gmail.com"></textarea>
-                <div>
-                  <button class="btn btn-gold btn-sm" type="submit">Salvar e-mails autorizados</button>
+              <div class="field">
+                <label>Contas Google autorizadas</label>
+                <p id="oauth-users-summary" class="field-hint" style="margin:0;color:var(--marca-areia)">Carregando...</p>
+                <div style="margin-top:0.4rem">
+                  <button class="btn btn-gold btn-sm" type="button" data-go-tab="usuarios">Gerenciar usuários →</button>
                 </div>
-              </form>
+              </div>
             </div>
           </article>
 
@@ -606,6 +654,38 @@
         <div class="modal-actions">
           <button class="btn btn-ghost" type="button" data-close-modal="noticia-modal">Cancelar</button>
           <button class="btn btn-gold" type="submit">Salvar notícia</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Usuário -->
+  <div id="usuario-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="usuario-modal-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="usuario-modal-title" class="modal-title">Adicionar usuário</h2>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-modal="usuario-modal">✕</button>
+      </div>
+      <form id="usuario-modal-form" class="form-grid">
+        <input id="um-original-email" type="hidden">
+        <div class="field">
+          <label for="um-email">E-mail Google</label>
+          <input id="um-email" class="input" type="email" required placeholder="usuario@gmail.com">
+          <span class="field-hint">O acesso será feito exclusivamente via botão "Entrar com Google" com esta conta.</span>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="um-nome">Nome</label>
+            <input id="um-nome" class="input" type="text" placeholder="Nome completo">
+          </div>
+          <div class="field">
+            <label for="um-cargo">Função</label>
+            <input id="um-cargo" class="input" type="text" placeholder="Ex.: Administrador, Coordenação, Comunicação">
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" data-close-modal="usuario-modal">Cancelar</button>
+          <button class="btn btn-gold" type="submit">Salvar usuário</button>
         </div>
       </form>
     </div>

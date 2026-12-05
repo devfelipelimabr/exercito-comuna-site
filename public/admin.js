@@ -7,6 +7,7 @@
     noticias: 'Notícias',
     enquete: 'Enquete ao Vivo',
     conteudo: 'Conteúdo do Site',
+    usuarios: 'Usuários',
     sistema: 'Segurança & Backup',
   };
 
@@ -20,6 +21,7 @@
   let state = {
     activeTab: 'overview',
     stats: {},
+    usuarios: [],
     alistamentos: [],
     noticias: [],
     enquete: null,
@@ -156,7 +158,7 @@
     });
     const moreBtn = document.getElementById('bottom-more-btn');
     if (moreBtn) {
-      moreBtn.classList.toggle('is-active', tab === 'conteudo' || tab === 'sistema');
+      moreBtn.classList.toggle('is-active', tab === 'conteudo' || tab === 'usuarios' || tab === 'sistema');
     }
     document.querySelectorAll('[data-panel]').forEach((panel) => {
       panel.hidden = panel.dataset.panel !== tab;
@@ -171,6 +173,7 @@
     if (!res.ok || !data.ok) return false;
 
     state.stats = data.stats || {};
+    state.usuarios = data.usuarios || [];
     state.alistamentos = data.alistamentos || [];
     state.noticias = data.noticias || [];
     state.enquete = data.enquete || null;
@@ -189,13 +192,13 @@
     const pill = document.getElementById('oauth-status-pill');
     const desc = document.getElementById('oauth-status-desc');
     const uriInput = document.getElementById('oauth-redirect-uri');
-    const emailsArea = document.getElementById('oauth-allowed-emails');
+    const summaryEl = document.getElementById('oauth-users-summary');
 
     if (pill && desc) {
       if (info.googleEnabled) {
         pill.textContent = 'Ativo';
         pill.className = 'status-pill is-ok';
-        desc.textContent = 'Login exclusivo via conta Google habilitado e restrito aos e-mails autorizados abaixo.';
+        desc.textContent = 'Login exclusivo via conta Google habilitado e restrito aos usuários ativos.';
       } else {
         pill.textContent = 'Aguardando credenciais';
         pill.className = 'status-pill is-warn';
@@ -203,8 +206,10 @@
       }
     }
     if (uriInput && info.redirectUri) uriInput.value = info.redirectUri;
-    if (emailsArea && Array.isArray(info.allowedEmails)) {
-      emailsArea.value = info.allowedEmails.join('\n');
+    if (summaryEl) {
+      const ativos = state.usuarios.filter((u) => u.ativo).length;
+      const total = state.usuarios.length;
+      summaryEl.textContent = `${ativos} usuário(s) ativo(s) de ${total} cadastrado(s).`;
     }
   }
 
@@ -220,6 +225,121 @@
     if (imgEl) imgEl.src = user.picture || '/assets/logo.png';
   }
 
+  function renderUsuariosTable() {
+    const tbody = document.getElementById('usuarios-tbody');
+    if (!tbody) return;
+    const q = (document.getElementById('filter-usuario-search')?.value || '').trim().toLowerCase();
+    const st = document.getElementById('filter-usuario-status')?.value || 'todos';
+
+    const list = state.usuarios.filter((u) => {
+      if (st === 'ativo' && !u.ativo) return false;
+      if (st === 'inativo' && u.ativo) return false;
+      if (!q) return true;
+      return (
+        u.email.toLowerCase().includes(q) ||
+        (u.nome || '').toLowerCase().includes(q) ||
+        (u.cargo || '').toLowerCase().includes(q)
+      );
+    });
+
+    const countEl = document.getElementById('usuarios-filter-count');
+    if (countEl) {
+      countEl.textContent = list.length === 1 ? '1 usuário' : `${list.length} usuários`;
+    }
+
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--marca-taupe);padding:1.5rem">Nenhum usuário encontrado.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = list
+      .map((u) => {
+        const isProtected = Boolean(u.protegido);
+        const actionsHtml = isProtected
+          ? `
+              <div class="toolbar-group">
+                <button class="btn btn-ghost btn-sm" type="button" data-edit-user="${esc(u.email)}">Editar</button>
+                <span class="status-pill is-warn" title="Usuário principal inexcluível">Inexcluível</span>
+              </div>
+            `
+          : `
+              <div class="toolbar-group">
+                <button class="btn btn-ghost btn-sm" type="button" data-toggle-user="${esc(u.email)}">${u.ativo ? 'Desativar' : 'Ativar'}</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-edit-user="${esc(u.email)}">Editar</button>
+                <button class="btn btn-danger btn-sm" type="button" data-del-user="${esc(u.email)}">Excluir</button>
+              </div>
+            `;
+
+        return `
+          <tr>
+            <td>
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.45rem">
+                <strong>${esc(u.nome || u.email)}</strong>
+                ${isProtected ? '<span class="status-pill is-warn">Principal</span>' : ''}
+              </div>
+              <div class="mono" style="color:var(--marca-taupe);margin-top:0.15rem">${esc(u.email)}</div>
+            </td>
+            <td>${esc(u.cargo || 'Administrador')}</td>
+            <td>
+              <span class="status-pill ${u.ativo ? 'is-ok' : 'is-muted'}">${u.ativo ? 'Ativo' : 'Inativo'}</span>
+            </td>
+            <td class="mono" style="color:var(--marca-taupe)">${u.ultimoAcessoEm ? formatDateTime(u.ultimoAcessoEm) : 'Nunca acessou'}</td>
+            <td class="cell-actions">${actionsHtml}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    tbody.querySelectorAll('[data-toggle-user]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const item = state.usuarios.find((x) => x.email === btn.dataset.toggleUser);
+        if (!item) return;
+        const { res, data } = await api(`/api/admin/usuarios/${encodeURIComponent(item.email)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ ativo: !item.ativo }),
+        });
+        if (res.ok && data.ok) {
+          toast(item.ativo ? 'Usuário desativado.' : 'Usuário reativado.', 'success');
+          loadOverview(true);
+        } else {
+          toast(data.error || 'Erro ao atualizar usuário.', 'error');
+        }
+      });
+    });
+
+    tbody.querySelectorAll('[data-edit-user]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.usuarios.find((x) => x.email === btn.dataset.editUser);
+        if (!item) return;
+        document.getElementById('usuario-modal-title').textContent = 'Editar usuário';
+        document.getElementById('um-original-email').value = item.email;
+        document.getElementById('um-email').value = item.email;
+        document.getElementById('um-email').disabled = true;
+        document.getElementById('um-nome').value = item.nome || '';
+        document.getElementById('um-cargo').value = item.cargo || '';
+        openModal('usuario-modal');
+      });
+    });
+
+    tbody.querySelectorAll('[data-del-user]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.usuarios.find((x) => x.email === btn.dataset.delUser);
+        if (!item || item.protegido) return;
+        askConfirm('Excluir usuário', `Revogar o acesso administrativo de ${item.email}?`, async () => {
+          const { res, data } = await api(`/api/admin/usuarios/${encodeURIComponent(item.email)}`, {
+            method: 'DELETE',
+          });
+          if (res.ok && data.ok) {
+            toast('Usuário removido.', 'success');
+            loadOverview(true);
+          } else {
+            toast(data.error || 'Não foi possível excluir usuário.', 'error');
+          }
+        });
+      });
+    });
+  }
+
   function renderAll() {
     renderKPIs();
     renderOverviewPanels();
@@ -227,6 +347,7 @@
     renderNoticiasList();
     renderEnquetePanel();
     populateSiteConfigForm();
+    renderUsuariosTable();
     renderOAuthPanel();
   }
 
@@ -236,6 +357,8 @@
     document.getElementById('badge-alistamentos').textContent = s.totalAlistamentos ?? 0;
     document.getElementById('badge-noticias').textContent = s.noticiasPublicadas ?? 0;
     document.getElementById('badge-votos').textContent = s.totalVotosEnquete ?? 0;
+    const badgeUsuarios = document.getElementById('badge-usuarios');
+    if (badgeUsuarios) badgeUsuarios.textContent = s.totalUsuariosAtivos ?? state.usuarios.length ?? 1;
 
     document.getElementById('kpi-alistamentos').textContent = s.totalAlistamentos ?? 0;
     document.getElementById('kpi-alistamentos-sub').textContent = `${s.alistamentosUltimos7Dias ?? 0} nos últimos 7 dias`;
@@ -935,26 +1058,45 @@
     });
   }
 
-  const oauthEmailsForm = document.getElementById('oauth-emails-form');
-  if (oauthEmailsForm) {
-    oauthEmailsForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const emails = (document.getElementById('oauth-allowed-emails')?.value || '')
-        .split(/[\n,]+/)
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean);
-      const { res, data } = await api('/api/admin/oauth-emails', {
-        method: 'PUT',
-        body: JSON.stringify({ emails }),
-      });
-      if (!res.ok || !data.ok) {
-        toast(data.error || 'Erro ao salvar e-mails autorizados.', 'error');
-        return;
-      }
-      toast('E-mails Google autorizados atualizados!', 'success');
-      loadOverview(true);
-    });
-  }
+  // User Management handlers
+  document.getElementById('filter-usuario-search')?.addEventListener('input', renderUsuariosTable);
+  document.getElementById('filter-usuario-status')?.addEventListener('change', renderUsuariosTable);
+
+  document.getElementById('btn-add-usuario')?.addEventListener('click', () => {
+    document.getElementById('usuario-modal-title').textContent = 'Adicionar usuário';
+    document.getElementById('um-original-email').value = '';
+    document.getElementById('um-email').value = '';
+    document.getElementById('um-email').disabled = false;
+    document.getElementById('um-nome').value = '';
+    document.getElementById('um-cargo').value = 'Administrador';
+    openModal('usuario-modal');
+  });
+
+  document.getElementById('usuario-modal-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const originalEmail = document.getElementById('um-original-email').value.trim().toLowerCase();
+    const email = document.getElementById('um-email').value.trim().toLowerCase();
+    const nome = document.getElementById('um-nome').value.trim();
+    const cargo = document.getElementById('um-cargo').value.trim() || 'Administrador';
+
+    const { res, data } = originalEmail
+      ? await api(`/api/admin/usuarios/${encodeURIComponent(originalEmail)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ nome, cargo }),
+        })
+      : await api('/api/admin/usuarios', {
+          method: 'POST',
+          body: JSON.stringify({ email, nome, cargo }),
+        });
+
+    if (!res.ok || !data.ok) {
+      toast(data.error || 'Erro ao salvar usuário.', 'error');
+      return;
+    }
+    closeModal('usuario-modal');
+    toast(originalEmail ? 'Usuário atualizado!' : 'Usuário autorizado com sucesso!', 'success');
+    loadOverview(true);
+  });
 
   // Modal close handlers
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
@@ -973,7 +1115,7 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      ['alistamento-modal', 'noticia-modal', 'confirm-modal'].forEach(closeModal);
+      ['alistamento-modal', 'noticia-modal', 'usuario-modal', 'confirm-modal'].forEach(closeModal);
       setSidebarOpen(false);
     }
   });
