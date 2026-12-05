@@ -158,10 +158,48 @@
     state.enquete = data.enquete || null;
     state.enquetesHistorico = data.enquetesHistorico || [];
     state.siteConfig = data.siteConfig || null;
+    state.oauth = data.oauth || state.oauth || null;
 
     renderAll();
     if (!silent) toast('Dados atualizados.', 'success');
     return true;
+  }
+
+  function renderOAuthPanel() {
+    const info = state.oauth;
+    if (!info) return;
+    const pill = document.getElementById('oauth-status-pill');
+    const desc = document.getElementById('oauth-status-desc');
+    const uriInput = document.getElementById('oauth-redirect-uri');
+    const emailsArea = document.getElementById('oauth-allowed-emails');
+
+    if (pill && desc) {
+      if (info.googleEnabled) {
+        pill.textContent = 'Ativo';
+        pill.className = 'status-pill is-ok';
+        desc.textContent = 'Login exclusivo via conta Google habilitado e restrito aos e-mails autorizados abaixo.';
+      } else {
+        pill.textContent = 'Aguardando credenciais';
+        pill.className = 'status-pill is-warn';
+        desc.textContent = 'Defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nas variáveis de ambiente da Discloud.';
+      }
+    }
+    if (uriInput && info.redirectUri) uriInput.value = info.redirectUri;
+    if (emailsArea && Array.isArray(info.allowedEmails)) {
+      emailsArea.value = info.allowedEmails.join('\n');
+    }
+  }
+
+  function renderSessionUser(user) {
+    const box = document.getElementById('sidebar-user');
+    if (!box || !user) return;
+    box.hidden = false;
+    const nameEl = document.getElementById('sidebar-user-name');
+    const emailEl = document.getElementById('sidebar-user-email');
+    const imgEl = document.getElementById('sidebar-user-avatar');
+    if (nameEl) nameEl.textContent = user.name || 'Administrador';
+    if (emailEl) emailEl.textContent = user.email || '';
+    if (imgEl) imgEl.src = user.picture || '/assets/logo.png';
   }
 
   function renderAll() {
@@ -171,6 +209,7 @@
     renderNoticiasList();
     renderEnquetePanel();
     populateSiteConfigForm();
+    renderOAuthPanel();
   }
 
   // --- Render: KPIs & Overview ---
