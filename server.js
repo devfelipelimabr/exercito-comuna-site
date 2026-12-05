@@ -12,6 +12,7 @@ const UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads');
 const DATA_DIR = path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'comuna2026';
+const ALLOW_PASSWORD_LOGIN = process.env.ALLOW_PASSWORD_LOGIN === 'true';
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 const GOOGLE_REDIRECT_URI = (process.env.GOOGLE_REDIRECT_URI || '').trim();
@@ -20,7 +21,6 @@ const DEFAULT_ALLOWED_EMAILS = (process.env.ADMIN_ALLOWED_EMAILS || 'felipelima8
   .map((e) => e.trim().toLowerCase())
   .filter(Boolean);
 const SESSION_COOKIE = 'ec_admin_session';
-const OAUTH_STATE_COOKIE = 'ec_oauth_state';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 const MIME_TYPES = {
@@ -208,11 +208,33 @@ function verifyPassword(password) {
   return crypto.timingSafeEqual(a, b);
 }
 
+// --- Session Revocation & OAuth Single-Use State Stores ---
+const revokedSessionNonces = new Map(); // nonce -> expMs
+const consumedOAuthStates = new Map(); // stateNonce -> expMs
+
+function pruneExpiringMap(map, maxEntries = 2000) {
+  const now = Date.now();
+  for (const [k, exp] of map.entries()) {
+    if (exp <= now) map.delete(k);
+  }
+  while (map.size > maxEntries) {
+    const firstKey = map.keys().next().value;
+    map.delete(firstKey);
+  }
+}
+
+function revokeSessionToken(token) {
+  const decoded = decodeSessionToken(token);
+  if (!decoded || !decoded.nonce) return;
+  pruneExpiringMap(revokedSessionNonces);
+  revokedSessionNonces.set(decoded.nonce, decoded.exp || Date.now() + SESSION_TTL_MS);
+}
+
 function signSessionToken(user = null) {
   const payload = JSON.stringify({
     iat: Date.now(),
     exp: Date.now() + SESSION_TTL_MS,
-    nonce: crypto.randomBytes(8).toString('hex'),
+    nonce: crypto.randomBytes(12).toString('hex'),
     user: user || { email: 'admin', name: 'Administrador', picture: '', method: 'password' },
   });
   const encoded = Buffer.from(payload).toString('base64url');
@@ -225,7 +247,9 @@ function signSessionToken(user = null) {
 
 function decodeSessionToken(token) {
   if (typeof token !== 'string' || !token.includes('.')) return null;
-  const [encoded, sig] = token.split('.');
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
   if (!encoded || !sig) return null;
   const expected = crypto
     .createHmac('sha256', store.sessionSecret)
@@ -237,6 +261,7 @@ function decodeSessionToken(token) {
   try {
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
     if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null;
+    if (parsed.nonce && revokedSessionNonces.has(parsed.nonce)) return null;
     return parsed;
   } catch {
     return null;
@@ -250,25 +275,23 @@ function parseCookies(req) {
     const idx = pair.indexOf('=');
     if (idx === -1) return;
     const key = pair.slice(0, idx).trim();
-    const val = pair.slice(idx + 1).trim();
-    if (key) cookies[key] = decodeURIComponent(val);
+    const rawVal = pair.slice(idx + 1).trim();
+    if (!key) return;
+    try {
+      cookies[key] = decodeURIComponent(rawVal);
+    } catch {
+      cookies[key] = rawVal;
+    }
   });
   return cookies;
 }
 
 function getSessionUser(req) {
   const cookies = parseCookies(req);
-  if (cookies[SESSION_COOKIE]) {
-    const decoded = decodeSessionToken(cookies[SESSION_COOKIE]);
-    if (decoded) {
-      return decoded.user || { email: 'admin', name: 'Administrador', picture: '', method: 'password' };
-    }
-  }
-  const headerPass = req.headers['x-admin-password'];
-  if (typeof headerPass === 'string' && verifyPassword(headerPass)) {
-    return { email: 'admin', name: 'Administrador', picture: '', method: 'password' };
-  }
-  return null;
+  if (!cookies[SESSION_COOKIE]) return null;
+  const decoded = decodeSessionToken(cookies[SESSION_COOKIE]);
+  if (!decoded) return null;
+  return decoded.user || { email: 'admin', name: 'Administrador', picture: '', method: 'password' };
 }
 
 function isAdminAuthenticated(req) {
@@ -277,6 +300,42 @@ function isAdminAuthenticated(req) {
 
 function isGoogleOAuthConfigured() {
   return Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
+}
+
+function isPasswordLoginEnabled() {
+  return !isGoogleOAuthConfigured() || ALLOW_PASSWORD_LOGIN;
+}
+
+function createOAuthState() {
+  const payload = `${Date.now()}.${crypto.randomBytes(16).toString('hex')}`;
+  const sig = crypto
+    .createHmac('sha256', store.sessionSecret)
+    .update(`oauth:${payload}`)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function consumeOAuthState(stateParam) {
+  if (typeof stateParam !== 'string') return false;
+  const parts = stateParam.split('.');
+  if (parts.length !== 3) return false;
+  const [tsStr, nonce, sig] = parts;
+  const ts = Number(tsStr);
+  if (!Number.isFinite(ts) || !nonce || !sig) return false;
+  const ttlMs = 10 * 60 * 1000; // 10 min window
+  if (Date.now() - ts > ttlMs || ts > Date.now() + 60 * 1000) return false;
+  const expected = crypto
+    .createHmac('sha256', store.sessionSecret)
+    .update(`oauth:${tsStr}.${nonce}`)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+
+  pruneExpiringMap(consumedOAuthStates);
+  if (consumedOAuthStates.has(nonce)) return false;
+  consumedOAuthStates.set(nonce, ts + ttlMs);
+  return true;
 }
 
 function getAllowedAdminEmails() {
@@ -291,13 +350,43 @@ function getRequestOrigin(req) {
   return `${proto}://${host}`;
 }
 
+function isSameOriginRequest(req) {
+  const expectedOrigin = getRequestOrigin(req).toLowerCase();
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim().toLowerCase() : '';
+  if (originHeader) {
+    return originHeader === expectedOrigin;
+  }
+  const refererHeader = typeof req.headers.referer === 'string' ? req.headers.referer.trim().toLowerCase() : '';
+  if (refererHeader) {
+    return refererHeader.startsWith(`${expectedOrigin}/`) || refererHeader === expectedOrigin;
+  }
+  // Non-browser clients (e.g. curl) without Origin/Referer are allowed only when not cross-site
+  return true;
+}
+
+function sanitizeSafeUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
 function getGoogleRedirectUri(req) {
   if (GOOGLE_REDIRECT_URI) return GOOGLE_REDIRECT_URI;
   return `${getRequestOrigin(req)}/api/admin/auth/google/callback`;
 }
 
 function buildCookie(req, name, value, maxAgeSec) {
-  const isHttps = req.headers['x-forwarded-proto'] === 'https';
+  const isHttps = req.headers['x-forwarded-proto']?.split(',')[0]?.trim() === 'https';
   return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isHttps ? '; Secure' : ''}`;
 }
 
@@ -305,17 +394,30 @@ function redirect(res, location, extraHeaders = {}) {
   res.writeHead(302, {
     Location: location,
     'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
     ...extraHeaders,
   });
   res.end();
 }
 
-// Simple login rate limiter per IP
+function getClientIp(req) {
+  return (
+    req.headers['cf-connecting-ip']?.split(',')[0]?.trim() ||
+    req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
+    req.socket.remoteAddress ||
+    'local'
+  );
+}
+
+// Bounded login rate limiter per IP
 const loginAttempts = new Map();
 function checkRateLimit(ip) {
   const now = Date.now();
   const entry = loginAttempts.get(ip);
   if (!entry || now > entry.resetAt) {
+    if (entry) loginAttempts.delete(ip);
     return { allowed: true };
   }
   if (entry.count >= 8) {
@@ -325,6 +427,11 @@ function checkRateLimit(ip) {
 }
 function recordFailedLogin(ip) {
   const now = Date.now();
+  if (loginAttempts.size > 1000) {
+    for (const [k, v] of loginAttempts.entries()) {
+      if (now > v.resetAt) loginAttempts.delete(k);
+    }
+  }
   const entry = loginAttempts.get(ip);
   if (!entry || now > entry.resetAt) {
     loginAttempts.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
@@ -482,12 +589,19 @@ function serveStaticFile(req, res, pathname) {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
     const isAsset = decoded.startsWith('/assets/') || decoded.startsWith('/uploads/');
+    const isAdminPage = decoded === '/admin.html';
     const headers = {
       'Content-Type': contentType,
       'Content-Length': stats.size,
       'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': isAdminPage ? 'no-referrer' : 'strict-origin-when-cross-origin',
+      'X-Frame-Options': isAdminPage ? 'DENY' : 'SAMEORIGIN',
       'Cache-Control': isAsset ? 'public, max-age=86400' : 'no-cache',
     };
+    if (isAdminPage) {
+      headers['Content-Security-Policy'] =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+    }
 
     res.writeHead(200, headers);
     if (req.method === 'HEAD') {
@@ -620,42 +734,20 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { noticias: published });
   }
 
-function createOAuthState() {
-  const payload = `${Date.now()}.${crypto.randomBytes(16).toString('hex')}`;
-  const sig = crypto
-    .createHmac('sha256', store.sessionSecret)
-    .update(`oauth:${payload}`)
-    .digest('base64url');
-  return `${payload}.${sig}`;
-}
-
-function verifyOAuthState(stateParam) {
-  if (typeof stateParam !== 'string') return false;
-  const parts = stateParam.split('.');
-  if (parts.length !== 3) return false;
-  const [tsStr, nonce, sig] = parts;
-  const ts = Number(tsStr);
-  if (!Number.isFinite(ts) || !nonce || !sig) return false;
-  if (Date.now() - ts > 15 * 60 * 1000) return false; // 15 min window
-  const expected = crypto
-    .createHmac('sha256', store.sessionSecret)
-    .update(`oauth:${tsStr}.${nonce}`)
-    .digest('base64url');
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
   // --- Admin Auth Endpoints ---
   if (pathname === '/api/admin/session' && req.method === 'GET') {
     const user = getSessionUser(req);
-    return sendJson(res, 200, {
+    const payload = {
       authenticated: Boolean(user),
       user,
       googleEnabled: isGoogleOAuthConfigured(),
-      redirectUri: getGoogleRedirectUri(req),
-      allowedEmails: getAllowedAdminEmails(),
-    });
+      passwordLoginEnabled: isPasswordLoginEnabled(),
+    };
+    if (user) {
+      payload.redirectUri = getGoogleRedirectUri(req);
+      payload.allowedEmails = getAllowedAdminEmails();
+    }
+    return sendJson(res, 200, payload);
   }
 
   if (pathname === '/api/admin/auth/google' && req.method === 'GET') {
@@ -690,8 +782,8 @@ function verifyOAuthState(stateParam) {
       return redirect(res, `/admin?auth_error=oauth_failed&detail=${encodeURIComponent(oauthError)}`);
     }
 
-    if (!code || !verifyOAuthState(stateParam)) {
-      console.error('[OAuth] Callback inválido (code ausente ou state expirado/inválido)');
+    if (!code || !consumeOAuthState(stateParam)) {
+      console.error('[OAuth] Callback inválido (code ausente ou state expirado/reutilizado)');
       return redirect(res, '/admin?auth_error=oauth_state_invalid');
     }
 
@@ -736,7 +828,7 @@ function verifyOAuthState(stateParam) {
       const sessionToken = signSessionToken({
         email,
         name: String(profile.name || email),
-        picture: String(profile.picture || ''),
+        picture: sanitizeSafeUrl(String(profile.picture || '')),
         method: 'google',
       });
       const sessionCookie = buildCookie(
@@ -756,7 +848,16 @@ function verifyOAuthState(stateParam) {
   }
 
   if (pathname === '/api/admin/login' && req.method === 'POST') {
-    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'local';
+    if (!isPasswordLoginEnabled()) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: 'Login por senha desativado. Utilize "Entrar com Google".',
+      });
+    }
+    if (!isSameOriginRequest(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Origem da requisição não permitida.' });
+    }
+    const ip = getClientIp(req);
     const rl = checkRateLimit(ip);
     if (!rl.allowed) {
       return sendJson(res, 429, {
@@ -786,14 +887,25 @@ function verifyOAuthState(stateParam) {
   }
 
   if (pathname === '/api/admin/logout' && req.method === 'POST') {
+    if (!isSameOriginRequest(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Origem da requisição não permitida.' });
+    }
+    const cookies = parseCookies(req);
+    if (cookies[SESSION_COOKIE]) {
+      revokeSessionToken(cookies[SESSION_COOKIE]);
+    }
     const cookie = buildCookie(req, SESSION_COOKIE, '', 0);
     return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
   }
 
   // --- Protected Admin APIs ---
   if (pathname.startsWith('/api/admin/')) {
-    if (!isAdminAuthenticated(req)) {
+    const currentUser = getSessionUser(req);
+    if (!currentUser) {
       return sendJson(res, 401, { ok: false, error: 'Sessão expirada ou não autorizada.' });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !isSameOriginRequest(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Origem da requisição não permitida (CSRF).' });
     }
 
     // Overview
@@ -802,6 +914,7 @@ function verifyOAuthState(stateParam) {
         ...buildAdminOverview(),
         oauth: {
           googleEnabled: isGoogleOAuthConfigured(),
+          passwordLoginEnabled: isPasswordLoginEnabled(),
           redirectUri: getGoogleRedirectUri(req),
           allowedEmails: getAllowedAdminEmails(),
         },
@@ -847,6 +960,7 @@ function verifyOAuthState(stateParam) {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Disposition': `attachment; filename="${filename}"`,
         'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
       });
       res.end(JSON.stringify(safeExport, null, 2));
       return;
@@ -854,6 +968,12 @@ function verifyOAuthState(stateParam) {
 
     // Change Admin Password
     if (pathname === '/api/admin/password' && req.method === 'POST') {
+      if (!isPasswordLoginEnabled()) {
+        return sendJson(res, 403, {
+          ok: false,
+          error: 'Login por senha está desativado enquanto o Google OAuth é exclusivo.',
+        });
+      }
       try {
         const body = await readJsonBody(req, 16 * 1024);
         const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
@@ -871,10 +991,8 @@ function verifyOAuthState(stateParam) {
         store.sessionSecret = crypto.randomBytes(32).toString('hex');
         saveStore(store);
 
-        const token = signSessionToken();
-        const maxAge = Math.floor(SESSION_TTL_MS / 1000);
-        const isHttps = req.headers['x-forwarded-proto'] === 'https';
-        const cookie = `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps ? '; Secure' : ''}`;
+        const token = signSessionToken(currentUser);
+        const cookie = buildCookie(req, SESSION_COOKIE, token, Math.floor(SESSION_TTL_MS / 1000));
         return sendJson(
           res,
           200,
@@ -998,8 +1116,8 @@ function verifyOAuthState(stateParam) {
         const body = await readJsonBody(req, 64 * 1024);
         const titulo = typeof body.titulo === 'string' ? body.titulo.trim() : '';
         const resumo = typeof body.resumo === 'string' ? body.resumo.trim() : '';
-        const imagem = typeof body.imagem === 'string' ? body.imagem.trim() : '';
-        const link = typeof body.link === 'string' ? body.link.trim() : '';
+        const imagem = sanitizeSafeUrl(typeof body.imagem === 'string' ? body.imagem : '');
+        const link = sanitizeSafeUrl(typeof body.link === 'string' ? body.link : '');
         const status = body.status === 'rascunho' ? 'rascunho' : 'publicada';
         const publicadaEm =
           typeof body.publicadaEm === 'string' && body.publicadaEm.trim()
@@ -1040,8 +1158,8 @@ function verifyOAuthState(stateParam) {
           const item = store.noticias[idx];
           if (typeof body.titulo === 'string' && body.titulo.trim()) item.titulo = body.titulo.trim();
           if (typeof body.resumo === 'string' && body.resumo.trim()) item.resumo = body.resumo.trim();
-          if (typeof body.imagem === 'string') item.imagem = body.imagem.trim();
-          if (typeof body.link === 'string') item.link = body.link.trim();
+          if (typeof body.imagem === 'string') item.imagem = sanitizeSafeUrl(body.imagem);
+          if (typeof body.link === 'string') item.link = sanitizeSafeUrl(body.link);
           if (body.status === 'rascunho' || body.status === 'publicada') item.status = body.status;
           if (typeof body.publicadaEm === 'string' && body.publicadaEm.trim()) {
             const d = new Date(body.publicadaEm);

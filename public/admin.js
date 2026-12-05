@@ -1004,11 +1004,16 @@
     if (res.ok) {
       state.oauth = {
         googleEnabled: Boolean(data.googleEnabled),
+        passwordLoginEnabled: data.passwordLoginEnabled !== false,
         redirectUri: data.redirectUri || '',
         allowedEmails: data.allowedEmails || [],
       };
       const googleBtn = document.getElementById('btn-google-login');
       const setupHint = document.getElementById('google-setup-hint');
+      const passBlock = document.getElementById('password-login-block');
+      const passCard = document.getElementById('password-change-card');
+      if (passBlock) passBlock.hidden = !state.oauth.passwordLoginEnabled;
+      if (passCard) passCard.hidden = !state.oauth.passwordLoginEnabled;
       if (googleBtn && setupHint) {
         if (!data.googleEnabled) {
           googleBtn.classList.add('is-disabled');

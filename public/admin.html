@@ -41,28 +41,30 @@
         </div>
       </div>
 
-      <div class="login-divider">ou entre com senha</div>
+      <div id="password-login-block" class="form-grid" style="gap:1rem">
+        <div class="login-divider">ou entre com senha</div>
 
-      <form id="login-form" class="login-form" novalidate>
-        <div class="field">
-          <label for="login-password">Senha de acesso</label>
-          <div class="password-wrap">
-            <input
-              id="login-password"
-              class="input"
-              type="password"
-              autocomplete="current-password"
-              required
-              placeholder="Digite a senha do painel"
-            >
-            <button id="toggle-login-pass" class="password-toggle" type="button" aria-label="Mostrar senha">
-              Mostrar
-            </button>
+        <form id="login-form" class="login-form" novalidate>
+          <div class="field">
+            <label for="login-password">Senha de acesso</label>
+            <div class="password-wrap">
+              <input
+                id="login-password"
+                class="input"
+                type="password"
+                autocomplete="current-password"
+                required
+                placeholder="Digite a senha do painel"
+              >
+              <button id="toggle-login-pass" class="password-toggle" type="button" aria-label="Mostrar senha">
+                Mostrar
+              </button>
+            </div>
           </div>
-        </div>
 
-        <button id="login-submit" class="btn btn-primary" type="submit">Entrar com senha</button>
-      </form>
+          <button id="login-submit" class="btn btn-primary" type="submit">Entrar com senha</button>
+        </form>
+      </div>
 
       <div class="login-footer">
         <a href="/">← Voltar para o site</a>
@@ -482,7 +484,7 @@
           </article>
 
           <div class="panel-grid-2">
-            <article class="card">
+            <article id="password-change-card" class="card">
               <div class="card-head">
                 <div>
                   <h2 class="card-title">Alterar senha do painel</h2>
