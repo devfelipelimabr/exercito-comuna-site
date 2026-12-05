@@ -1,0 +1,12 @@
+{
+  "name": "exercito-comuna-site",
+  "version": "1.0.0",
+  "description": "Site oficial do Exército Comuna Anti-Neoliberal",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

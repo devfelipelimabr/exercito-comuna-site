@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0F0B08">
+  <title>Painel — Exército Comuna</title>
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Russo+One&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .admin-main { padding-block: 3rem 5rem; }
+    .admin-card { border: 1px solid var(--marca-borda); background: var(--marca-cartao); padding: 1.75rem; margin-bottom: 1.75rem; }
+    .admin-card h2 { margin: 0 0 1rem; font-family: var(--font-display); font-weight: 400; font-size: 1.5rem; text-transform: uppercase; color: var(--marca-ouro); }
+    .admin-grid { display: grid; gap: 1rem; }
+    .admin-input, .admin-textarea { width: 100%; border: 1px solid var(--marca-borda-forte); background: var(--marca-fundo); color: var(--marca-creme); padding: 0.75rem 1rem; font: inherit; }
+    .admin-textarea { min-height: 96px; resize: vertical; }
+    .admin-row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+    .admin-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+    .admin-table th, .admin-table td { text-align: left; padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--marca-borda); }
+    .admin-table th { color: var(--marca-ouro); text-transform: uppercase; font-size: 0.8rem; letter-spacing: 1.5px; }
+    .admin-msg { margin: 0.5rem 0 0; font-size: 0.95rem; color: var(--marca-ouro); }
+    .admin-news-item { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--marca-borda); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-link" href="/">
+        <svg class="brand-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <polygon points="12,1 15,9 23,9 16.5,14 19,22 12,17 5,22 7.5,14 1,9 9,9"></polygon>
+        </svg>
+        <span>EXÉRCITO COMUNA · ADMIN</span>
+      </a>
+      <a class="nav-link" href="/">← Voltar ao site</a>
+    </div>
+  </header>
+
+  <main class="container-narrow admin-main">
+    <section id="login-box" class="admin-card">
+      <h2>Acesso administrativo</h2>
+      <form id="login-form" class="admin-grid">
+        <label for="admin-pass">Senha (variável <code>ADMIN_PASSWORD</code>)</label>
+        <input id="admin-pass" class="admin-input" type="password" required placeholder="Digite a senha">
+        <div class="admin-row">
+          <button class="btn btn-primary" type="submit">Entrar</button>
+        </div>
+        <p id="login-msg" class="admin-msg" role="status"></p>
+      </form>
+    </section>
+
+    <div id="admin-panel" hidden>
+      <section class="admin-card">
+        <h2>Alistamentos (<span id="adm-count">0</span>)</h2>
+        <div style="overflow-x:auto">
+          <table class="admin-table">
+            <thead>
+              <tr><th>E-mail</th><th>WhatsApp</th><th>Data</th></tr>
+            </thead>
+            <tbody id="adm-alistamentos"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="admin-card">
+        <h2>Publicar notícia</h2>
+        <form id="news-form" class="admin-grid">
+          <input id="news-titulo" class="admin-input" type="text" required placeholder="Título da notícia">
+          <textarea id="news-resumo" class="admin-textarea" required placeholder="Resumo da notícia"></textarea>
+          <input id="news-imagem" class="admin-input" type="url" placeholder="URL da imagem (opcional)">
+          <input id="news-link" class="admin-input" type="url" placeholder="Link externo para 'Ler mais' (opcional)">
+          <div class="admin-row">
+            <button class="btn btn-gold" type="submit">Publicar notícia</button>
+          </div>
+          <p id="news-msg" class="admin-msg" role="status"></p>
+        </form>
+        <div id="adm-noticias" style="margin-top:1.25rem"></div>
+      </section>
+
+      <section class="admin-card">
+        <h2>Enquete ao vivo</h2>
+        <form id="poll-form" class="admin-grid">
+          <input id="poll-pergunta" class="admin-input" type="text" required placeholder="Pergunta da enquete">
+          <textarea id="poll-opcoes" class="admin-textarea" required placeholder="Uma opção por linha (mínimo 2)"></textarea>
+          <div class="admin-row">
+            <button class="btn btn-gold" type="submit">Salvar / abrir nova enquete</button>
+          </div>
+          <p id="poll-msg" class="admin-msg" role="status"></p>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    'use strict';
+    let adminPass = '';
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Admin-Password': adminPass,
+          ...(options.headers || {}),
+        },
+      });
+      return { res, data: await res.json() };
+    }
+
+    async function refresh() {
+      const { res, data } = await api('/api/admin/overview');
+      if (!res.ok) return false;
+
+      document.getElementById('adm-count').textContent = data.alistamentos.length;
+      const tbody = document.getElementById('adm-alistamentos');
+      tbody.innerHTML = data.alistamentos.length
+        ? data.alistamentos.map((a) => `<tr><td>${a.email}</td><td>${a.whatsapp}</td><td>${new Date(a.criadoEm).toLocaleString('pt-BR')}</td></tr>`).join('')
+        : '<tr><td colspan="3">Nenhum alistamento ainda.</td></tr>';
+
+      const newsList = document.getElementById('adm-noticias');
+      newsList.innerHTML = data.noticias.length
+        ? data.noticias.map((n) => `
+            <div class="admin-news-item">
+              <div><strong>${n.titulo}</strong></div>
+              <button class="btn btn-pdf" type="button" data-del="${n.id}">Excluir</button>
+            </div>`).join('')
+        : '<p style="color:var(--marca-taupe)">Nenhuma notícia publicada.</p>';
+
+      newsList.querySelectorAll('[data-del]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await api(`/api/admin/noticias/${encodeURIComponent(btn.dataset.del)}`, { method: 'DELETE' });
+          refresh();
+        });
+      });
+
+      if (data.enquete) {
+        document.getElementById('poll-pergunta').value = data.enquete.pergunta || '';
+        document.getElementById('poll-opcoes').value = (data.enquete.opcoes || []).map((o) => o.texto).join('\n');
+      }
+      return true;
+    }
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      adminPass = document.getElementById('admin-pass').value;
+      const ok = await refresh();
+      if (ok) {
+        document.getElementById('login-box').hidden = true;
+        document.getElementById('admin-panel').hidden = false;
+      } else {
+        document.getElementById('login-msg').textContent = 'Senha inválida.';
+      }
+    });
+
+    document.getElementById('news-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const { res, data } = await api('/api/admin/noticias', {
+        method: 'POST',
+        body: JSON.stringify({
+          titulo: document.getElementById('news-titulo').value,
+          resumo: document.getElementById('news-resumo').value,
+          imagem: document.getElementById('news-imagem').value,
+          link: document.getElementById('news-link').value,
+        }),
+      });
+      document.getElementById('news-msg').textContent = res.ok ? 'Notícia publicada!' : (data.error || 'Erro');
+      if (res.ok) {
+        e.target.reset();
+        refresh();
+      }
+    });
+
+    document.getElementById('poll-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const opcoes = document.getElementById('poll-opcoes').value.split('\n').map((s) => s.trim()).filter(Boolean);
+      const { res, data } = await api('/api/admin/enquete', {
+        method: 'POST',
+        body: JSON.stringify({
+          ativa: true,
+          pergunta: document.getElementById('poll-pergunta').value,
+          opcoes,
+        }),
+      });
+      document.getElementById('poll-msg').textContent = res.ok ? 'Enquete atualizada!' : (data.error || 'Erro');
+      if (res.ok) refresh();
+    });
+  </script>
+</body>
+</html>

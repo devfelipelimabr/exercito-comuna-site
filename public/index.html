@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0F0B08">
+  <meta name="description" content="O Exército Comuna reúne trabalhadoras e trabalhadores dispostos a organizar a resistência contra a lógica de que o mercado vem antes das pessoas.">
+  <meta property="og:title" content="Exército Comuna Anti-Neoliberal">
+  <meta property="og:description" content="Quem produz a riqueza merece decidir o seu destino.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="/assets/emblema.jpg">
+  <title>Exército Comuna Anti-Neoliberal</title>
+  <link rel="icon" type="image/png" href="/assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Russo+One&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body id="topo">
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-link" href="#topo">
+        <svg class="brand-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <polygon points="12,1 15,9 23,9 16.5,14 19,22 12,17 5,22 7.5,14 1,9 9,9"></polygon>
+        </svg>
+        <span>EXÉRCITO COMUNA</span>
+      </a>
+
+      <nav class="nav-desktop" aria-label="Navegação principal">
+        <a class="nav-link" href="#manifesto">Manifesto</a>
+        <a class="nav-link" href="#noticias">Notícias</a>
+        <a class="nav-link" href="#pilares">Pilares</a>
+        <a class="nav-link" href="#participar">Como participar</a>
+        <div class="nav-social-group">
+          <a
+            class="nav-icon-link"
+            href="https://t.me/exercitocomuna"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Telegram (abre em nova aba)"
+            title="Telegram"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path>
+              <path d="m21.854 2.147-10.94 10.939"></path>
+            </svg>
+          </a>
+          <a
+            class="nav-icon-link"
+            href="https://instagram.com/exercitocomuna"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Instagram (abre em nova aba)"
+            title="Instagram"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="20" height="20" x="2" y="2" rx="5" ry="5"></rect>
+              <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+              <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"></line>
+            </svg>
+          </a>
+        </div>
+        <a class="btn btn-header-cta" href="#alistar">Alistar-se</a>
+      </nav>
+
+      <button
+        id="menu-toggle"
+        class="menu-toggle"
+        type="button"
+        aria-label="Abrir menu"
+        aria-expanded="false"
+        aria-controls="menu-mobile"
+      >
+        <svg id="icon-menu-open" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" x2="20" y1="12" y2="12"></line>
+          <line x1="4" x2="20" y1="6" y2="6"></line>
+          <line x1="4" x2="20" y1="18" y2="18"></line>
+        </svg>
+        <svg id="icon-menu-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+          <path d="M18 6 6 18"></path>
+          <path d="m6 6 12 12"></path>
+        </svg>
+      </button>
+    </div>
+
+    <div id="menu-mobile" class="mobile-menu" hidden>
+      <nav class="mobile-nav-list" aria-label="Navegação mobile">
+        <a class="mobile-nav-link" href="#manifesto">Manifesto</a>
+        <a class="mobile-nav-link" href="#noticias">Notícias</a>
+        <a class="mobile-nav-link" href="#pilares">Pilares</a>
+        <a class="mobile-nav-link" href="#participar">Como participar</a>
+      </nav>
+      <div class="mobile-socials">
+        <a class="mobile-social-link" href="https://t.me/exercitocomuna" target="_blank" rel="noopener noreferrer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path>
+            <path d="m21.854 2.147-10.94 10.939"></path>
+          </svg>
+          <span>Telegram</span>
+        </a>
+        <a class="mobile-social-link" href="https://instagram.com/exercitocomuna" target="_blank" rel="noopener noreferrer">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="20" height="20" x="2" y="2" rx="5" ry="5"></rect>
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+            <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"></line>
+          </svg>
+          <span>Instagram</span>
+        </a>
+      </div>
+      <a class="btn btn-primary mobile-cta" href="#alistar">Alistar-se</a>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <!-- Hero -->
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="container hero-inner">
+        <div class="hero-copy">
+          <p class="eyebrow">Movimento anti-neoliberal</p>
+          <h1 id="hero-heading" class="hero-title">Quem produz a riqueza merece decidir o seu destino.</h1>
+          <p class="hero-lead">
+            O Exército Comuna reúne trabalhadoras e trabalhadores dispostos a organizar a resistência contra a lógica de que o mercado vem antes das pessoas.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#alistar">Quero me alistar</a>
+            <a class="btn btn-outline" href="#manifesto">Ler o manifesto</a>
+          </div>
+          <p id="alistamentos-contador" class="hero-count" aria-live="polite">
+            Ainda não há alistamentos — seja o primeiro a se alistar.
+          </p>
+        </div>
+
+        <div class="hero-emblem-wrap">
+          <img
+            class="hero-emblem"
+            src="/assets/emblema.jpg"
+            alt="Emblema do Exército Comuna Anti-Neoliberal: punho erguido segurando foice e martelo diante de uma estrela vermelha"
+            width="540"
+            height="540"
+          >
+        </div>
+      </div>
+    </section>
+
+    <!-- Red Ticker Banner -->
+    <section class="ticker" aria-label="Palavras de ordem">
+      <div class="container">
+        <ul class="ticker-list">
+          <li>FÁBRICA</li>
+          <li>CAMPO</li>
+          <li>COMUNIDADE</li>
+          <li>LUTA</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Manifesto -->
+    <section id="manifesto" class="section-manifesto" aria-labelledby="manifesto-heading">
+      <div class="container manifesto-inner">
+        <div class="manifesto-heading">
+          <p class="eyebrow">01 — Manifesto</p>
+          <h2 id="manifesto-heading" class="section-title">Nossa causa</h2>
+        </div>
+
+        <div class="manifesto-body">
+          <h3 class="manifesto-subtitle">Trabalho não é mercadoria: a dignidade não cabe no algoritmo</h3>
+          <p>
+            As plataformas digitais prometem autonomia, mas para milhões de trabalhadores a realidade é de jornadas exaustivas, rendimentos incertos e custos transferidos para quem trabalha. Algoritmos que decidem tarifas, tarefas e bloqueios sem transparência são uma relação de poder, e a resposta à fragmentação não é o isolamento: é a organização coletiva.
+          </p>
+          <p>
+            Reivindicamos remuneração justa e transparente, proteção social efetiva, segurança no trabalho, direito à organização, transparência algorítmica, proteção contra bloqueios arbitrários e participação dos trabalhadores nas decisões que afetam sua vida.
+          </p>
+          <blockquote class="manifesto-quote">
+            “O trabalho tem valor. Quem trabalha tem direitos. E nenhum algoritmo está acima da dignidade humana.”
+          </blockquote>
+          <a
+            id="btn-baixar-manifesto"
+            class="btn btn-pdf"
+            href="/assets/Manifesto_Exercito_Comuna_Trabalho_Plataformas.pdf"
+            target="_blank"
+            rel="noopener noreferrer"
+            download="Manifesto_Exercito_Comuna_Trabalho_Plataformas.pdf"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" x2="12" y1="15" y2="3"></line>
+            </svg>
+            <span>Baixar o manifesto completo (PDF)</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Notícias -->
+    <section id="noticias" class="section-noticias" aria-labelledby="noticias-heading">
+      <div class="container-narrow section-stack">
+        <div>
+          <p class="eyebrow">Notícias</p>
+          <h2 id="noticias-heading" class="section-title">Últimas notícias</h2>
+        </div>
+
+        <div id="noticias-container">
+          <div class="empty-box">
+            Nenhuma notícia publicada por enquanto. Acompanhe o movimento pelas redes sociais.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Enquete ao vivo -->
+    <section id="enquete" class="section-enquete" aria-labelledby="enquete-heading">
+      <div class="container-narrow section-stack">
+        <div>
+          <p class="eyebrow">Enquetes</p>
+          <h2 id="enquete-heading" class="section-title">Enquete ao vivo</h2>
+        </div>
+
+        <div id="enquete-container">
+          <div class="poll-card">
+            <h3 class="poll-question">Carregando enquete...</h3>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pilares -->
+    <section id="pilares" class="section-pilares" aria-labelledby="pilares-heading">
+      <div class="container-narrow section-stack">
+        <div>
+          <p class="eyebrow">02 — Pilares</p>
+          <h2 id="pilares-heading" class="section-title">O que defendemos</h2>
+        </div>
+
+        <div class="pilares-grid">
+          <article class="pilar-card">
+            <span class="pilar-num">01</span>
+            <h3 class="pilar-title">Trabalho digno</h3>
+            <p class="pilar-desc">Salário justo, direitos garantidos e voz para quem trabalha.</p>
+          </article>
+
+          <article class="pilar-card">
+            <span class="pilar-num">02</span>
+            <h3 class="pilar-title">Serviços públicos fortes</h3>
+            <p class="pilar-desc">Saúde, educação e transporte como direito de todas e de todos.</p>
+          </article>
+
+          <article class="pilar-card">
+            <span class="pilar-num">03</span>
+            <h3 class="pilar-title">Poder popular</h3>
+            <p class="pilar-desc">Decisões construídas de baixo para cima, com a participação da comunidade.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Como participar -->
+    <section id="participar" class="section-participar" aria-labelledby="participar-heading">
+      <div class="container section-stack">
+        <div>
+          <p class="eyebrow">03 — Como participar</p>
+          <h2 id="participar-heading" class="section-title">Três passos para se alistar</h2>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <h3 class="step-title">1. Alistar-se</h3>
+            <p class="step-desc">Deixe seu contato e entre para a base do movimento.</p>
+          </article>
+
+          <article class="step-card">
+            <h3 class="step-title">2. Organizar-se</h3>
+            <p class="step-desc">Junte-se ao núcleo do seu bairro, local de trabalho ou escola.</p>
+          </article>
+
+          <article class="step-card">
+            <h3 class="step-title">3. Mobilizar</h3>
+            <p class="step-desc">Participe das reuniões, ações e campanhas do Exército Comuna.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Apoio / PIX -->
+    <section id="apoiar" class="section-apoiar" aria-labelledby="apoiar-heading">
+      <div class="container">
+        <div class="support-card">
+          <div>
+            <p class="eyebrow">Apoio</p>
+            <h2 id="apoiar-heading" class="section-title">Apoie o movimento</h2>
+          </div>
+
+          <p class="support-desc">
+            Toda contribuição ajuda a manter a organização, os materiais de formação e as ações nas ruas. Envie qualquer valor pela chave PIX abaixo.
+          </p>
+
+          <div class="pix-row">
+            <div class="pix-box">
+              <span class="pix-label">Chave PIX</span>
+              <span id="pix-key" class="pix-key">exercitocomuna@gmail.com</span>
+              <span class="pix-recipient">Recebedor: Ajude a fortalecer nossa causa 🚩</span>
+            </div>
+
+            <button id="btn-copiar-pix" class="btn btn-gold" type="button">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect>
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+              </svg>
+              <span id="btn-copiar-pix-texto">Copiar chave</span>
+            </button>
+          </div>
+
+          <p id="pix-feedback" class="pix-feedback" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Alistamento aberto -->
+    <section id="alistar" class="section-alistar" aria-labelledby="alistar-heading">
+      <div class="alistar-inner">
+        <h2 id="alistar-heading" class="alistar-title">Alistamento aberto</h2>
+        <p class="alistar-subtitle">
+          Deixe seu e-mail e WhatsApp e receba as próximas convocações do movimento.
+        </p>
+
+        <form id="form-alistar" class="alistar-form" novalidate>
+          <div class="field">
+            <label for="email">Seu e-mail</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autocomplete="email"
+              required
+              placeholder="nome@exemplo.com"
+            >
+          </div>
+
+          <div class="field">
+            <label for="whatsapp">Seu WhatsApp (com DDD)</label>
+            <input
+              id="whatsapp"
+              name="whatsapp"
+              type="tel"
+              inputmode="tel"
+              autocomplete="tel"
+              required
+              minlength="10"
+              maxlength="16"
+              placeholder="(71) 99999-9999"
+            >
+          </div>
+
+          <button id="btn-alistar-submit" class="btn btn-dark" type="submit">
+            Quero me alistar
+          </button>
+
+          <p id="alistar-feedback" class="form-feedback" role="status" aria-live="polite"></p>
+        </form>
+
+        <div class="alistar-divider">
+          <p>Ou entre direto no canal @exercitocomuna no Telegram.</p>
+          <a
+            class="btn btn-outline-red"
+            href="https://t.me/exercitocomuna"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path>
+              <path d="m21.854 2.147-10.94 10.939"></path>
+            </svg>
+            <span>Entrar no Telegram</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container-narrow footer-inner">
+      <div>
+        <div class="footer-brand">EXÉRCITO COMUNA</div>
+        <p class="footer-sub">Anti-neoliberal</p>
+      </div>
+
+      <div class="footer-right">
+        <a href="https://t.me/exercitocomuna" target="_blank" rel="noopener noreferrer">Telegram — @exercitocomuna</a>
+        <a href="https://instagram.com/exercitocomuna" target="_blank" rel="noopener noreferrer">Instagram — @exercitocomuna</a>
+        <p class="footer-copy">© 2026 Exército Comuna. Todos os direitos reservados.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
