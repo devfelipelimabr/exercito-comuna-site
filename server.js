@@ -620,6 +620,32 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { noticias: published });
   }
 
+function createOAuthState() {
+  const payload = `${Date.now()}.${crypto.randomBytes(16).toString('hex')}`;
+  const sig = crypto
+    .createHmac('sha256', store.sessionSecret)
+    .update(`oauth:${payload}`)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyOAuthState(stateParam) {
+  if (typeof stateParam !== 'string') return false;
+  const parts = stateParam.split('.');
+  if (parts.length !== 3) return false;
+  const [tsStr, nonce, sig] = parts;
+  const ts = Number(tsStr);
+  if (!Number.isFinite(ts) || !nonce || !sig) return false;
+  if (Date.now() - ts > 15 * 60 * 1000) return false; // 15 min window
+  const expected = crypto
+    .createHmac('sha256', store.sessionSecret)
+    .update(`oauth:${tsStr}.${nonce}`)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
   // --- Admin Auth Endpoints ---
   if (pathname === '/api/admin/session' && req.method === 'GET') {
     const user = getSessionUser(req);
@@ -636,7 +662,7 @@ async function handleApi(req, res, url) {
     if (!isGoogleOAuthConfigured()) {
       return redirect(res, '/admin?auth_error=google_not_configured');
     }
-    const stateToken = crypto.randomBytes(24).toString('hex');
+    const stateToken = createOAuthState();
     const params = new URLSearchParams({
       client_id: GOOGLE_CLIENT_ID,
       redirect_uri: getGoogleRedirectUri(req),
@@ -646,32 +672,27 @@ async function handleApi(req, res, url) {
       prompt: 'select_account',
       access_type: 'online',
     });
-    const stateCookie = buildCookie(req, OAUTH_STATE_COOKIE, stateToken, 600);
-    return redirect(
-      res,
-      `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
-      { 'Set-Cookie': stateCookie }
-    );
+    return redirect(res, `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
   }
 
   if (pathname === '/api/admin/auth/google/callback' && req.method === 'GET') {
-    const clearStateCookie = buildCookie(req, OAUTH_STATE_COOKIE, '', 0);
     if (!isGoogleOAuthConfigured()) {
-      return redirect(res, '/admin?auth_error=google_not_configured', {
-        'Set-Cookie': clearStateCookie,
-      });
+      console.error('[OAuth] Google não configurado');
+      return redirect(res, '/admin?auth_error=google_not_configured');
     }
 
     const oauthError = searchParams.get('error');
     const code = searchParams.get('code') || '';
     const stateParam = searchParams.get('state') || '';
-    const cookies = parseCookies(req);
-    const expectedState = cookies[OAUTH_STATE_COOKIE] || '';
 
-    if (oauthError || !code || !stateParam || !expectedState || stateParam !== expectedState) {
-      return redirect(res, '/admin?auth_error=oauth_failed', {
-        'Set-Cookie': clearStateCookie,
-      });
+    if (oauthError) {
+      console.error('[OAuth] Erro retornado pelo Google:', oauthError);
+      return redirect(res, `/admin?auth_error=oauth_failed&detail=${encodeURIComponent(oauthError)}`);
+    }
+
+    if (!code || !verifyOAuthState(stateParam)) {
+      console.error('[OAuth] Callback inválido (code ausente ou state expirado/inválido)');
+      return redirect(res, '/admin?auth_error=oauth_state_invalid');
     }
 
     try {
@@ -688,9 +709,11 @@ async function handleApi(req, res, url) {
       });
       const tokenData = await tokenRes.json();
       if (!tokenRes.ok || !tokenData.access_token) {
-        return redirect(res, '/admin?auth_error=oauth_token_failed', {
-          'Set-Cookie': clearStateCookie,
-        });
+        console.error('[OAuth] Falha ao trocar token:', tokenRes.status, tokenData.error || '', tokenData.error_description || '');
+        return redirect(
+          res,
+          `/admin?auth_error=oauth_token_failed&detail=${encodeURIComponent(tokenData.error || String(tokenRes.status))}`
+        );
       }
 
       const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -701,15 +724,13 @@ async function handleApi(req, res, url) {
       const allowed = getAllowedAdminEmails();
 
       if (!userRes.ok || !email || !profile.email_verified) {
-        return redirect(res, '/admin?auth_error=oauth_unverified', {
-          'Set-Cookie': clearStateCookie,
-        });
+        console.error('[OAuth] Perfil inválido ou e-mail não verificado:', email);
+        return redirect(res, '/admin?auth_error=oauth_unverified');
       }
 
       if (!allowed.includes(email)) {
-        return redirect(res, `/admin?auth_error=unauthorized_email&email=${encodeURIComponent(email)}`, {
-          'Set-Cookie': clearStateCookie,
-        });
+        console.warn('[OAuth] E-mail não autorizado tentou login:', email);
+        return redirect(res, `/admin?auth_error=unauthorized_email&email=${encodeURIComponent(email)}`);
       }
 
       const sessionToken = signSessionToken({
@@ -724,14 +745,13 @@ async function handleApi(req, res, url) {
         sessionToken,
         Math.floor(SESSION_TTL_MS / 1000)
       );
+      console.log('[OAuth] Login bem-sucedido:', email);
       return redirect(res, '/admin', {
-        'Set-Cookie': [clearStateCookie, sessionCookie],
+        'Set-Cookie': sessionCookie,
       });
     } catch (err) {
-      console.error('Erro no callback Google OAuth:', err.message);
-      return redirect(res, '/admin?auth_error=oauth_failed', {
-        'Set-Cookie': clearStateCookie,
-      });
+      console.error('[OAuth] Exceção no callback:', err.message);
+      return redirect(res, '/admin?auth_error=oauth_failed');
     }
   }
 

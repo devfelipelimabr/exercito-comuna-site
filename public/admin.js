@@ -597,6 +597,7 @@
     const errEl = document.getElementById('login-error');
     const btn = document.getElementById('login-submit');
     errEl.textContent = '';
+    errEl.hidden = true;
     btn.disabled = true;
     btn.textContent = 'Entrando...';
 
@@ -606,10 +607,11 @@
     });
 
     btn.disabled = false;
-    btn.textContent = 'Entrar no painel';
+    btn.textContent = 'Entrar com senha';
 
     if (!res.ok || !data.ok) {
       errEl.textContent = data.error || 'Senha inválida.';
+      errEl.hidden = false;
       return;
     }
 
@@ -975,6 +977,7 @@
     const err = params.get('auth_error');
     if (!err) return;
     const email = params.get('email') || '';
+    const detail = params.get('detail') || '';
     const errEl = document.getElementById('login-error');
     const messages = {
       unauthorized_email: email
@@ -983,10 +986,14 @@
       google_not_configured:
         'Google OAuth ainda não foi configurado nas variáveis de ambiente da Discloud.',
       oauth_unverified: 'O e-mail da conta Google precisa estar verificado.',
-      oauth_token_failed: 'Falha ao validar credenciais com o Google. Verifique Client ID/Secret e Redirect URI.',
-      oauth_failed: 'Login com Google cancelado ou inválido. Tente novamente.',
+      oauth_state_invalid: 'Sessão de login expirada. Clique em "Entrar com Google" novamente.',
+      oauth_token_failed: `Falha ao validar credenciais com o Google${detail ? ` (${detail})` : ''}. Verifique Client ID, Client Secret e URI de redirecionamento.`,
+      oauth_failed: `Login com Google não concluído${detail ? ` (${detail})` : ''}. Tente novamente.`,
     };
-    if (errEl) errEl.textContent = messages[err] || 'Não foi possível concluir o login com Google.';
+    if (errEl) {
+      errEl.textContent = messages[err] || 'Não foi possível concluir o login com Google.';
+      errEl.hidden = false;
+    }
     window.history.replaceState({}, '', '/admin');
   }
 
