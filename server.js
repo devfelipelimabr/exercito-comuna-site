@@ -1267,6 +1267,20 @@ async function handleApi(req, res, url) {
             .filter(Boolean)
             .slice(0, 12);
         }
+        if (next.manifesto && typeof next.manifesto.pdfUrl === 'string') {
+          next.manifesto.pdfUrl =
+            sanitizeSafeUrl(next.manifesto.pdfUrl) || store.siteConfig.manifesto.pdfUrl;
+        }
+        if (next.redes) {
+          if (typeof next.redes.telegramUrl === 'string') {
+            next.redes.telegramUrl =
+              sanitizeSafeUrl(next.redes.telegramUrl) || store.siteConfig.redes.telegramUrl;
+          }
+          if (typeof next.redes.instagramUrl === 'string') {
+            next.redes.instagramUrl =
+              sanitizeSafeUrl(next.redes.instagramUrl) || store.siteConfig.redes.instagramUrl;
+          }
+        }
         store.siteConfig = next;
         saveStore(store);
         return sendJson(res, 200, { ok: true, siteConfig: store.siteConfig });
