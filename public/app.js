@@ -202,7 +202,7 @@
   if (copyBtn && copyBtnText && pixFeedback) {
     copyBtn.addEventListener('click', async () => {
       try {
-        await copyText(PIX_KEY);
+        await copyText(activePixKey);
         copyBtnText.textContent = 'Copiado!';
         pixFeedback.textContent = 'Chave copiada. Agora é só colar no app do seu banco.';
         if (copyTimer) clearTimeout(copyTimer);
@@ -493,7 +493,93 @@
     }
   }
 
+  // --- Dynamic Site Config Sync ---
+  let activePixKey = PIX_KEY;
+
+  function applySiteConfig(cfg) {
+    if (!cfg) return;
+    if (cfg.hero) {
+      const eyebrow = document.querySelector('.hero .eyebrow');
+      const title = document.getElementById('hero-heading');
+      const lead = document.querySelector('.hero-lead');
+      const primaryBtn = document.querySelector('.hero-actions .btn-primary');
+      const secondaryBtn = document.querySelector('.hero-actions .btn-outline');
+      if (eyebrow && cfg.hero.eyebrow) eyebrow.textContent = cfg.hero.eyebrow;
+      if (title && cfg.hero.titulo) title.textContent = cfg.hero.titulo;
+      if (lead && cfg.hero.subtitulo) lead.textContent = cfg.hero.subtitulo;
+      if (primaryBtn && cfg.hero.ctaPrimario) primaryBtn.textContent = cfg.hero.ctaPrimario;
+      if (secondaryBtn && cfg.hero.ctaSecundario) secondaryBtn.textContent = cfg.hero.ctaSecundario;
+    }
+    if (Array.isArray(cfg.ticker) && cfg.ticker.length > 0) {
+      const tickerList = document.querySelector('.ticker-list');
+      if (tickerList) {
+        tickerList.innerHTML = cfg.ticker.map((w) => `<li>${escapeHtml(w)}</li>`).join('');
+      }
+    }
+    if (cfg.manifesto) {
+      const sub = document.querySelector('.manifesto-subtitle');
+      const ps = document.querySelectorAll('.manifesto-body > p');
+      const quote = document.querySelector('.manifesto-quote');
+      const pdfLink = document.getElementById('btn-baixar-manifesto');
+      if (sub && cfg.manifesto.subtitulo) sub.textContent = cfg.manifesto.subtitulo;
+      if (ps[0] && cfg.manifesto.paragrafo1) ps[0].textContent = cfg.manifesto.paragrafo1;
+      if (ps[1] && cfg.manifesto.paragrafo2) ps[1].textContent = cfg.manifesto.paragrafo2;
+      if (quote && cfg.manifesto.citacao) quote.textContent = cfg.manifesto.citacao;
+      if (pdfLink && cfg.manifesto.pdfUrl) pdfLink.setAttribute('href', cfg.manifesto.pdfUrl);
+    }
+    if (cfg.apoio) {
+      const desc = document.querySelector('.support-desc');
+      const keyEl = document.getElementById('pix-key');
+      const recEl = document.querySelector('.pix-recipient');
+      if (desc && cfg.apoio.descricao) desc.textContent = cfg.apoio.descricao;
+      if (keyEl && cfg.apoio.chavePix) {
+        activePixKey = cfg.apoio.chavePix;
+        keyEl.textContent = cfg.apoio.chavePix;
+      }
+      if (recEl && cfg.apoio.recebedor) recEl.textContent = `Recebedor: ${cfg.apoio.recebedor}`;
+    }
+    if (cfg.alistamento) {
+      const h2 = document.getElementById('alistar-heading');
+      const sub = document.querySelector('.alistar-subtitle');
+      if (h2 && cfg.alistamento.titulo) h2.textContent = cfg.alistamento.titulo;
+      if (sub && cfg.alistamento.subtitulo) sub.textContent = cfg.alistamento.subtitulo;
+      if (alistarForm && submitBtn && formFeedback) {
+        const closed = cfg.alistamento.aberto === false;
+        emailInput.disabled = closed;
+        whatsappInput.disabled = closed;
+        submitBtn.disabled = closed;
+        if (closed) {
+          formFeedback.textContent = 'O alistamento está temporariamente pausado.';
+        }
+      }
+    }
+    if (cfg.redes) {
+      if (cfg.redes.telegramUrl) {
+        document.querySelectorAll('a[href*="t.me"]').forEach((a) => {
+          a.setAttribute('href', cfg.redes.telegramUrl);
+        });
+      }
+      if (cfg.redes.instagramUrl) {
+        document.querySelectorAll('a[href*="instagram.com"]').forEach((a) => {
+          a.setAttribute('href', cfg.redes.instagramUrl);
+        });
+      }
+    }
+  }
+
+  async function loadSiteConfig() {
+    try {
+      const res = await fetch('/api/site-config');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.config) applySiteConfig(data.config);
+    } catch {
+      // Keep static fallback HTML
+    }
+  }
+
   // --- Boot ---
+  loadSiteConfig();
   loadEnlistmentCount();
   loadNews();
   loadPoll();

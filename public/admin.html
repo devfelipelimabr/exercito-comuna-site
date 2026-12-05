@@ -4,188 +4,592 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0F0B08">
-  <title>Painel — Exército Comuna</title>
+  <meta name="robots" content="noindex, nofollow">
+  <title>Painel Administrativo — Exército Comuna</title>
   <link rel="icon" type="image/png" href="/assets/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Russo+One&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
-  <style>
-    .admin-main { padding-block: 3rem 5rem; }
-    .admin-card { border: 1px solid var(--marca-borda); background: var(--marca-cartao); padding: 1.75rem; margin-bottom: 1.75rem; }
-    .admin-card h2 { margin: 0 0 1rem; font-family: var(--font-display); font-weight: 400; font-size: 1.5rem; text-transform: uppercase; color: var(--marca-ouro); }
-    .admin-grid { display: grid; gap: 1rem; }
-    .admin-input, .admin-textarea { width: 100%; border: 1px solid var(--marca-borda-forte); background: var(--marca-fundo); color: var(--marca-creme); padding: 0.75rem 1rem; font: inherit; }
-    .admin-textarea { min-height: 96px; resize: vertical; }
-    .admin-row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
-    .admin-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-    .admin-table th, .admin-table td { text-align: left; padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--marca-borda); }
-    .admin-table th { color: var(--marca-ouro); text-transform: uppercase; font-size: 0.8rem; letter-spacing: 1.5px; }
-    .admin-msg { margin: 0.5rem 0 0; font-size: 0.95rem; color: var(--marca-ouro); }
-    .admin-news-item { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--marca-borda); }
-  </style>
+  <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand-link" href="/">
-        <svg class="brand-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <polygon points="12,1 15,9 23,9 16.5,14 19,22 12,17 5,22 7.5,14 1,9 9,9"></polygon>
-        </svg>
-        <span>EXÉRCITO COMUNA · ADMIN</span>
-      </a>
-      <a class="nav-link" href="/">← Voltar ao site</a>
-    </div>
-  </header>
-
-  <main class="container-narrow admin-main">
-    <section id="login-box" class="admin-card">
-      <h2>Acesso administrativo</h2>
-      <form id="login-form" class="admin-grid">
-        <label for="admin-pass">Senha (variável <code>ADMIN_PASSWORD</code>)</label>
-        <input id="admin-pass" class="admin-input" type="password" required placeholder="Digite a senha">
-        <div class="admin-row">
-          <button class="btn btn-primary" type="submit">Entrar</button>
+  <!-- Login Gate -->
+  <section id="login-screen" class="login-screen" aria-labelledby="login-heading">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/assets/emblema.jpg" alt="Emblema do Exército Comuna">
+        <div>
+          <div class="login-brand-eyebrow">Painel Administrativo</div>
+          <h1 id="login-heading" class="login-brand-title">Exército Comuna</h1>
         </div>
-        <p id="login-msg" class="admin-msg" role="status"></p>
+      </div>
+
+      <form id="login-form" class="login-form" novalidate>
+        <div class="field">
+          <label for="login-password">Senha de acesso</label>
+          <div class="password-wrap">
+            <input
+              id="login-password"
+              class="input"
+              type="password"
+              autocomplete="current-password"
+              required
+              placeholder="Digite a senha do painel"
+            >
+            <button id="toggle-login-pass" class="password-toggle" type="button" aria-label="Mostrar senha">
+              Mostrar
+            </button>
+          </div>
+        </div>
+
+        <button id="login-submit" class="btn btn-primary" type="submit">Entrar no painel</button>
+        <p id="login-error" class="field-hint" style="color:#f48c88;margin:0" role="alert"></p>
       </form>
-    </section>
 
-    <div id="admin-panel" hidden>
-      <section class="admin-card">
-        <h2>Alistamentos (<span id="adm-count">0</span>)</h2>
-        <div style="overflow-x:auto">
-          <table class="admin-table">
-            <thead>
-              <tr><th>E-mail</th><th>WhatsApp</th><th>Data</th></tr>
-            </thead>
-            <tbody id="adm-alistamentos"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="admin-card">
-        <h2>Publicar notícia</h2>
-        <form id="news-form" class="admin-grid">
-          <input id="news-titulo" class="admin-input" type="text" required placeholder="Título da notícia">
-          <textarea id="news-resumo" class="admin-textarea" required placeholder="Resumo da notícia"></textarea>
-          <input id="news-imagem" class="admin-input" type="url" placeholder="URL da imagem (opcional)">
-          <input id="news-link" class="admin-input" type="url" placeholder="Link externo para 'Ler mais' (opcional)">
-          <div class="admin-row">
-            <button class="btn btn-gold" type="submit">Publicar notícia</button>
-          </div>
-          <p id="news-msg" class="admin-msg" role="status"></p>
-        </form>
-        <div id="adm-noticias" style="margin-top:1.25rem"></div>
-      </section>
-
-      <section class="admin-card">
-        <h2>Enquete ao vivo</h2>
-        <form id="poll-form" class="admin-grid">
-          <input id="poll-pergunta" class="admin-input" type="text" required placeholder="Pergunta da enquete">
-          <textarea id="poll-opcoes" class="admin-textarea" required placeholder="Uma opção por linha (mínimo 2)"></textarea>
-          <div class="admin-row">
-            <button class="btn btn-gold" type="submit">Salvar / abrir nova enquete</button>
-          </div>
-          <p id="poll-msg" class="admin-msg" role="status"></p>
-        </form>
-      </section>
+      <div class="login-footer">
+        <a href="/">← Voltar para o site</a>
+        <span>Sessão segura (7 dias)</span>
+      </div>
     </div>
-  </main>
+  </section>
 
-  <script>
-    'use strict';
-    let adminPass = '';
+  <!-- Authenticated Admin Shell -->
+  <div id="admin-shell" class="admin-shell" hidden>
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
 
-    async function api(path, options = {}) {
-      const res = await fetch(path, {
-        ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Admin-Password': adminPass,
-          ...(options.headers || {}),
-        },
-      });
-      return { res, data: await res.json() };
-    }
+    <aside id="sidebar" class="sidebar" aria-label="Menu do painel">
+      <div class="sidebar-head">
+        <a class="sidebar-brand" href="/">
+          <svg class="brand-star" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon points="12,1 15,9 23,9 16.5,14 19,22 12,17 5,22 7.5,14 1,9 9,9"></polygon>
+          </svg>
+          <span>COMUNA · ADMIN</span>
+        </a>
+      </div>
 
-    async function refresh() {
-      const { res, data } = await api('/api/admin/overview');
-      if (!res.ok) return false;
+      <nav class="sidebar-nav" aria-label="Seções administrativas">
+        <button class="nav-item is-active" type="button" data-tab="overview">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+            <span>Visão Geral</span>
+          </span>
+        </button>
 
-      document.getElementById('adm-count').textContent = data.alistamentos.length;
-      const tbody = document.getElementById('adm-alistamentos');
-      tbody.innerHTML = data.alistamentos.length
-        ? data.alistamentos.map((a) => `<tr><td>${a.email}</td><td>${a.whatsapp}</td><td>${new Date(a.criadoEm).toLocaleString('pt-BR')}</td></tr>`).join('')
-        : '<tr><td colspan="3">Nenhum alistamento ainda.</td></tr>';
+        <button class="nav-item" type="button" data-tab="alistamentos">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Alistamentos</span>
+          </span>
+          <span id="badge-alistamentos" class="nav-badge">0</span>
+        </button>
 
-      const newsList = document.getElementById('adm-noticias');
-      newsList.innerHTML = data.noticias.length
-        ? data.noticias.map((n) => `
-            <div class="admin-news-item">
-              <div><strong>${n.titulo}</strong></div>
-              <button class="btn btn-pdf" type="button" data-del="${n.id}">Excluir</button>
-            </div>`).join('')
-        : '<p style="color:var(--marca-taupe)">Nenhuma notícia publicada.</p>';
+        <button class="nav-item" type="button" data-tab="noticias">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
+            <span>Notícias</span>
+          </span>
+          <span id="badge-noticias" class="nav-badge">0</span>
+        </button>
 
-      newsList.querySelectorAll('[data-del]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          await api(`/api/admin/noticias/${encodeURIComponent(btn.dataset.del)}`, { method: 'DELETE' });
-          refresh();
-        });
-      });
+        <button class="nav-item" type="button" data-tab="enquete">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+            <span>Enquete ao Vivo</span>
+          </span>
+          <span id="badge-votos" class="nav-badge">0</span>
+        </button>
 
-      if (data.enquete) {
-        document.getElementById('poll-pergunta').value = data.enquete.pergunta || '';
-        document.getElementById('poll-opcoes').value = (data.enquete.opcoes || []).map((o) => o.texto).join('\n');
-      }
-      return true;
-    }
+        <button class="nav-item" type="button" data-tab="conteudo">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            <span>Conteúdo do Site</span>
+          </span>
+        </button>
 
-    document.getElementById('login-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      adminPass = document.getElementById('admin-pass').value;
-      const ok = await refresh();
-      if (ok) {
-        document.getElementById('login-box').hidden = true;
-        document.getElementById('admin-panel').hidden = false;
-      } else {
-        document.getElementById('login-msg').textContent = 'Senha inválida.';
-      }
-    });
+        <button class="nav-item" type="button" data-tab="sistema">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Segurança &amp; Backup</span>
+          </span>
+        </button>
+      </nav>
 
-    document.getElementById('news-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const { res, data } = await api('/api/admin/noticias', {
-        method: 'POST',
-        body: JSON.stringify({
-          titulo: document.getElementById('news-titulo').value,
-          resumo: document.getElementById('news-resumo').value,
-          imagem: document.getElementById('news-imagem').value,
-          link: document.getElementById('news-link').value,
-        }),
-      });
-      document.getElementById('news-msg').textContent = res.ok ? 'Notícia publicada!' : (data.error || 'Erro');
-      if (res.ok) {
-        e.target.reset();
-        refresh();
-      }
-    });
+      <div class="sidebar-foot">
+        <a class="btn btn-ghost btn-sm" href="/" target="_blank" rel="noopener noreferrer">Ver site ao vivo ↗</a>
+        <button id="btn-logout" class="btn btn-danger btn-sm" type="button">Sair da sessão</button>
+      </div>
+    </aside>
 
-    document.getElementById('poll-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const opcoes = document.getElementById('poll-opcoes').value.split('\n').map((s) => s.trim()).filter(Boolean);
-      const { res, data } = await api('/api/admin/enquete', {
-        method: 'POST',
-        body: JSON.stringify({
-          ativa: true,
-          pergunta: document.getElementById('poll-pergunta').value,
-          opcoes,
-        }),
-      });
-      document.getElementById('poll-msg').textContent = res.ok ? 'Enquete atualizada!' : (data.error || 'Erro');
-      if (res.ok) refresh();
-    });
-  </script>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-menu-btn" class="mobile-menu-btn" type="button" aria-label="Abrir navegação">☰</button>
+          <div>
+            <div class="topbar-eyebrow">Exército Comuna</div>
+            <h1 id="topbar-title" class="topbar-title">Visão Geral</h1>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-refresh" class="btn btn-ghost btn-sm" type="button">↻ Atualizar</button>
+          <button id="btn-quick-news" class="btn btn-gold btn-sm" type="button">+ Nova notícia</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- TAB: Visão Geral -->
+        <section id="tab-overview" data-panel="overview" class="form-grid">
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <span class="kpi-label">Alistamentos totais</span>
+              <span id="kpi-alistamentos" class="kpi-value">0</span>
+              <span id="kpi-alistamentos-sub" class="kpi-sub">0 nos últimos 7 dias</span>
+            </article>
+            <article class="kpi-card is-gold">
+              <span class="kpi-label">Notícias publicadas</span>
+              <span id="kpi-noticias" class="kpi-value">0</span>
+              <span id="kpi-noticias-sub" class="kpi-sub">0 rascunhos</span>
+            </article>
+            <article class="kpi-card">
+              <span class="kpi-label">Votos na enquete</span>
+              <span id="kpi-votos" class="kpi-value">0</span>
+              <span id="kpi-votos-sub" class="kpi-sub">Enquete ativa</span>
+            </article>
+            <article class="kpi-card is-gold">
+              <span class="kpi-label">Alistamento no site</span>
+              <span id="kpi-status-alistamento" class="kpi-value">ABERTO</span>
+              <span class="kpi-sub">Alterável em Conteúdo</span>
+            </article>
+          </div>
+
+          <div class="panel-grid-2">
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Últimos alistamentos</h2>
+                  <p class="card-subtitle">Companheiros e companheiras mais recentes</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" type="button" data-go-tab="alistamentos">Ver todos</button>
+              </div>
+              <div id="overview-alistamentos"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Resultado da enquete ativa</h2>
+                  <p id="overview-poll-question" class="card-subtitle">Carregando...</p>
+                </div>
+                <button class="btn btn-ghost btn-sm" type="button" data-go-tab="enquete">Gerenciar</button>
+              </div>
+              <div id="overview-poll-bars" class="poll-bar-list"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- TAB: Alistamentos -->
+        <section id="tab-alistamentos" data-panel="alistamentos" class="form-grid" hidden>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Base de alistamentos</h2>
+                <p class="card-subtitle">Organize contatos por status, núcleo e anotações</p>
+              </div>
+              <div class="toolbar-group">
+                <button id="btn-add-alistamento" class="btn btn-gold btn-sm" type="button">+ Adicionar contato</button>
+                <button id="btn-copy-emails" class="btn btn-ghost btn-sm" type="button">Copiar e-mails</button>
+                <button id="btn-export-csv" class="btn btn-ghost btn-sm" type="button">Exportar CSV</button>
+              </div>
+            </div>
+
+            <div class="toolbar">
+              <div class="toolbar-group" style="flex:1">
+                <input id="filter-alistamento-search" class="input" type="search" placeholder="Buscar por e-mail, WhatsApp, núcleo ou nota..." style="max-width:360px">
+                <select id="filter-alistamento-status" class="select" style="max-width:190px">
+                  <option value="todos">Todos os status</option>
+                  <option value="novo">Novo</option>
+                  <option value="contatado">Contatado</option>
+                  <option value="nucleo">Em núcleo</option>
+                  <option value="arquivado">Arquivado</option>
+                </select>
+              </div>
+              <span id="alistamentos-filter-count" class="field-hint">0 registros</span>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Contato</th>
+                    <th>Status</th>
+                    <th>Núcleo / Notas</th>
+                    <th>Data</th>
+                    <th>Ações</th>
+                  </tr>
+                </thead>
+                <tbody id="alistamentos-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- TAB: Notícias -->
+        <section id="tab-noticias" data-panel="noticias" class="form-grid" hidden>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Gerenciar notícias</h2>
+                <p class="card-subtitle">Notícias publicadas aparecem automaticamente no carrossel do site</p>
+              </div>
+              <button id="btn-new-news" class="btn btn-gold btn-sm" type="button">+ Nova notícia</button>
+            </div>
+            <div id="noticias-admin-list" class="news-admin-list"></div>
+          </article>
+        </section>
+
+        <!-- TAB: Enquete ao Vivo -->
+        <section id="tab-enquete" data-panel="enquete" class="form-grid" hidden>
+          <div class="panel-grid-2">
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Enquete atual</h2>
+                  <p id="poll-current-status" class="card-subtitle">Status</p>
+                </div>
+                <div class="toolbar-group">
+                  <button id="btn-poll-toggle" class="btn btn-ghost btn-sm" type="button">Pausar</button>
+                  <button id="btn-poll-reset" class="btn btn-danger btn-sm" type="button">Zerar votos</button>
+                </div>
+              </div>
+              <h3 id="poll-current-title" style="margin:0;font-family:var(--font-display);font-weight:400;text-transform:uppercase"></h3>
+              <div id="poll-current-bars" class="poll-bar-list"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Abrir nova enquete</h2>
+                  <p class="card-subtitle">A enquete anterior será arquivada no histórico abaixo</p>
+                </div>
+              </div>
+
+              <form id="poll-create-form" class="form-grid">
+                <div class="field">
+                  <label for="poll-new-question">Pergunta</label>
+                  <input id="poll-new-question" class="input" type="text" required placeholder="Ex.: Qual pauta priorizar na próxima plenária?">
+                </div>
+
+                <div class="field">
+                  <label>Opções de voto (2 a 10)</label>
+                  <div id="poll-options-builder" class="form-grid" style="gap:0.5rem"></div>
+                  <div>
+                    <button id="btn-add-poll-option" class="btn btn-ghost btn-sm" type="button">+ Adicionar opção</button>
+                  </div>
+                </div>
+
+                <button class="btn btn-gold" type="submit">Publicar nova enquete</button>
+              </form>
+            </article>
+          </div>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Histórico de enquetes</h2>
+                <p class="card-subtitle">Resultados consolidados de votações anteriores</p>
+              </div>
+            </div>
+            <div id="poll-history-list" class="form-grid"></div>
+          </article>
+        </section>
+
+        <!-- TAB: Conteúdo do Site -->
+        <section id="tab-conteudo" data-panel="conteudo" class="form-grid" hidden>
+          <form id="site-config-form" class="form-grid">
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Hero &amp; Faixa de palavras de ordem</h2>
+                  <p class="card-subtitle">Primeira dobra da página inicial</p>
+                </div>
+                <button class="btn btn-gold btn-sm" type="submit">Salvar alterações</button>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="cfg-hero-eyebrow">Chamada superior (eyebrow)</label>
+                  <input id="cfg-hero-eyebrow" class="input" type="text">
+                </div>
+                <div class="field">
+                  <label for="cfg-ticker">Faixa vermelha (separado por vírgula)</label>
+                  <input id="cfg-ticker" class="input" type="text" placeholder="FÁBRICA, CAMPO, COMUNIDADE, LUTA">
+                </div>
+              </div>
+              <div class="field">
+                <label for="cfg-hero-titulo">Título principal (H1)</label>
+                <input id="cfg-hero-titulo" class="input" type="text">
+              </div>
+              <div class="field">
+                <label for="cfg-hero-subtitulo">Subtítulo do Hero</label>
+                <textarea id="cfg-hero-subtitulo" class="textarea"></textarea>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Manifesto &amp; PDF</h2>
+                  <p class="card-subtitle">Textos da seção 01 — Manifesto</p>
+                </div>
+              </div>
+              <div class="field">
+                <label for="cfg-manifesto-sub">Subtítulo do manifesto</label>
+                <input id="cfg-manifesto-sub" class="input" type="text">
+              </div>
+              <div class="field">
+                <label for="cfg-manifesto-p1">Parágrafo 1</label>
+                <textarea id="cfg-manifesto-p1" class="textarea"></textarea>
+              </div>
+              <div class="field">
+                <label for="cfg-manifesto-p2">Parágrafo 2</label>
+                <textarea id="cfg-manifesto-p2" class="textarea"></textarea>
+              </div>
+              <div class="field">
+                <label for="cfg-manifesto-quote">Citação em destaque</label>
+                <input id="cfg-manifesto-quote" class="input" type="text">
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="cfg-manifesto-pdf">URL do PDF do Manifesto</label>
+                  <input id="cfg-manifesto-pdf" class="input mono" type="text">
+                </div>
+                <div class="field">
+                  <label for="cfg-manifesto-pdf-file">Ou enviar novo PDF (até 4 MB)</label>
+                  <input id="cfg-manifesto-pdf-file" class="input" type="file" accept="application/pdf">
+                </div>
+              </div>
+            </article>
+
+            <div class="panel-grid-2">
+              <article class="card">
+                <div class="card-head">
+                  <h2 class="card-title">Apoio / PIX</h2>
+                </div>
+                <div class="field">
+                  <label for="cfg-pix-chave">Chave PIX</label>
+                  <input id="cfg-pix-chave" class="input mono" type="text">
+                </div>
+                <div class="field">
+                  <label for="cfg-pix-recebedor">Texto do recebedor</label>
+                  <input id="cfg-pix-recebedor" class="input" type="text">
+                </div>
+                <div class="field">
+                  <label for="cfg-pix-desc">Descrição da seção</label>
+                  <textarea id="cfg-pix-desc" class="textarea"></textarea>
+                </div>
+              </article>
+
+              <article class="card">
+                <div class="card-head">
+                  <h2 class="card-title">Alistamento &amp; Redes Sociais</h2>
+                </div>
+                <div class="switch-row">
+                  <div>
+                    <strong>Formulário de alistamento aberto</strong>
+                    <div class="field-hint">Desmarque para pausar novos cadastros no site</div>
+                  </div>
+                  <input id="cfg-alistamento-aberto" class="switch-input" type="checkbox">
+                </div>
+                <div class="field">
+                  <label for="cfg-alistamento-titulo">Título da seção de alistamento</label>
+                  <input id="cfg-alistamento-titulo" class="input" type="text">
+                </div>
+                <div class="field">
+                  <label for="cfg-alistamento-sub">Subtítulo do alistamento</label>
+                  <input id="cfg-alistamento-sub" class="input" type="text">
+                </div>
+                <div class="form-row-2">
+                  <div class="field">
+                    <label for="cfg-telegram-url">URL do Telegram</label>
+                    <input id="cfg-telegram-url" class="input" type="url">
+                  </div>
+                  <div class="field">
+                    <label for="cfg-instagram-url">URL do Instagram</label>
+                    <input id="cfg-instagram-url" class="input" type="url">
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end">
+              <button class="btn btn-gold" type="submit">Salvar todas as configurações do site</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- TAB: Segurança & Backup -->
+        <section id="tab-sistema" data-panel="sistema" class="form-grid" hidden>
+          <div class="panel-grid-2">
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Alterar senha do painel</h2>
+                  <p class="card-subtitle">Armazenada com hash criptográfico (scrypt)</p>
+                </div>
+              </div>
+              <form id="password-form" class="form-grid">
+                <div class="field">
+                  <label for="pass-current">Senha atual</label>
+                  <input id="pass-current" class="input" type="password" required autocomplete="current-password">
+                </div>
+                <div class="field">
+                  <label for="pass-new">Nova senha (mín. 6 caracteres)</label>
+                  <input id="pass-new" class="input" type="password" required minlength="6" autocomplete="new-password">
+                </div>
+                <div class="field">
+                  <label for="pass-confirm">Confirmar nova senha</label>
+                  <input id="pass-confirm" class="input" type="password" required minlength="6" autocomplete="new-password">
+                </div>
+                <button class="btn btn-primary" type="submit">Atualizar senha</button>
+              </form>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Backup dos dados</h2>
+                  <p class="card-subtitle">Exporte todos os alistamentos, notícias, enquetes e configurações</p>
+                </div>
+              </div>
+              <p style="margin:0;color:var(--marca-areia)">
+                Faça backups periódicos em JSON antes de grandes atualizações ou alterações estruturais no servidor.
+              </p>
+              <div class="toolbar-group">
+                <a class="btn btn-gold" href="/api/admin/backup" download>Baixar backup (.json)</a>
+                <button id="btn-export-csv-sys" class="btn btn-ghost" type="button">Exportar alistamentos (.csv)</button>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Alistamento -->
+  <div id="alistamento-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="alistamento-modal-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="alistamento-modal-title" class="modal-title">Adicionar contato</h2>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-modal="alistamento-modal">✕</button>
+      </div>
+      <form id="alistamento-modal-form" class="form-grid">
+        <input id="am-id" type="hidden">
+        <div class="form-row-2">
+          <div class="field">
+            <label for="am-email">E-mail</label>
+            <input id="am-email" class="input" type="email" required placeholder="nome@exemplo.com">
+          </div>
+          <div class="field">
+            <label for="am-whatsapp">WhatsApp (com DDD)</label>
+            <input id="am-whatsapp" class="input" type="tel" required placeholder="(71) 99999-9999">
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="am-status">Status</label>
+            <select id="am-status" class="select">
+              <option value="novo">Novo</option>
+              <option value="contatado">Contatado</option>
+              <option value="nucleo">Em núcleo</option>
+              <option value="arquivado">Arquivado</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="am-nucleo">Núcleo / Bairro</label>
+            <input id="am-nucleo" class="input" type="text" placeholder="Ex.: Centro / Entregadores">
+          </div>
+        </div>
+        <div class="field">
+          <label for="am-notas">Anotações internas</label>
+          <textarea id="am-notas" class="textarea" placeholder="Observações de acompanhamento..."></textarea>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" data-close-modal="alistamento-modal">Cancelar</button>
+          <button class="btn btn-gold" type="submit">Salvar contato</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Notícia -->
+  <div id="noticia-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="noticia-modal-title">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="noticia-modal-title" class="modal-title">Nova notícia</h2>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-modal="noticia-modal">✕</button>
+      </div>
+      <form id="noticia-modal-form" class="form-grid">
+        <input id="nm-id" type="hidden">
+        <div class="field">
+          <label for="nm-titulo">Título</label>
+          <input id="nm-titulo" class="input" type="text" required placeholder="Título da publicação">
+        </div>
+        <div class="field">
+          <label for="nm-resumo">Resumo</label>
+          <textarea id="nm-resumo" class="textarea" required placeholder="Texto resumido exibido no carrossel..."></textarea>
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="nm-status">Status</label>
+            <select id="nm-status" class="select">
+              <option value="publicada">Publicada (visível no site)</option>
+              <option value="rascunho">Rascunho (oculta)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="nm-data">Data de publicação</label>
+            <input id="nm-data" class="input" type="date">
+          </div>
+        </div>
+        <div class="field">
+          <label for="nm-link">Link externo “Ler mais” (opcional)</label>
+          <input id="nm-link" class="input" type="url" placeholder="https://...">
+        </div>
+        <div class="field">
+          <label for="nm-imagem">Imagem (URL, upload ou ilustração do movimento)</label>
+          <input id="nm-imagem" class="input" type="text" placeholder="/assets/news-fallback-1.png ou https://...">
+          <div class="toolbar-group" style="margin-top:0.4rem">
+            <input id="nm-imagem-file" class="input" type="file" accept="image/png,image/jpeg,image/webp" style="max-width:280px">
+          </div>
+          <div class="preset-thumbs" style="margin-top:0.5rem">
+            <button type="button" class="preset-thumb-btn" data-preset-img="/assets/news-fallback-1.png" title="Ilustração 1"><img src="/assets/news-fallback-1.png" alt="Ilustração 1"></button>
+            <button type="button" class="preset-thumb-btn" data-preset-img="/assets/news-fallback-2.png" title="Ilustração 2"><img src="/assets/news-fallback-2.png" alt="Ilustração 2"></button>
+            <button type="button" class="preset-thumb-btn" data-preset-img="/assets/news-fallback-3.png" title="Ilustração 3"><img src="/assets/news-fallback-3.png" alt="Ilustração 3"></button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" data-close-modal="noticia-modal">Cancelar</button>
+          <button class="btn btn-gold" type="submit">Salvar notícia</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Generic Confirmation -->
+  <div id="confirm-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-box" style="max-width:440px">
+      <div class="modal-head">
+        <h2 id="confirm-modal-title" class="modal-title">Confirmar ação</h2>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-modal="confirm-modal">✕</button>
+      </div>
+      <p id="confirm-modal-msg" style="margin:0;color:var(--marca-areia)"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" type="button" data-close-modal="confirm-modal">Cancelar</button>
+        <button id="confirm-modal-ok" class="btn btn-primary" type="button">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/admin.js" defer></script>
 </body>
 </html>

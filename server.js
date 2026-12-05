@@ -8,9 +8,12 @@ const crypto = require('node:crypto');
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads');
 const DATA_DIR = path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'comuna2026';
+const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'comuna2026';
+const SESSION_COOKIE = 'ec_admin_session';
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -27,14 +30,60 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+function createDefaultSiteConfig() {
+  return {
+    hero: {
+      eyebrow: 'Movimento anti-neoliberal',
+      titulo: 'Quem produz a riqueza merece decidir o seu destino.',
+      subtitulo:
+        'O Exército Comuna reúne trabalhadoras e trabalhadores dispostos a organizar a resistência contra a lógica de que o mercado vem antes das pessoas.',
+      ctaPrimario: 'Quero me alistar',
+      ctaSecundario: 'Ler o manifesto',
+    },
+    ticker: ['FÁBRICA', 'CAMPO', 'COMUNIDADE', 'LUTA'],
+    manifesto: {
+      subtitulo: 'Trabalho não é mercadoria: a dignidade não cabe no algoritmo',
+      paragrafo1:
+        'As plataformas digitais prometem autonomia, mas para milhões de trabalhadores a realidade é de jornadas exaustivas, rendimentos incertos e custos transferidos para quem trabalha. Algoritmos que decidem tarifas, tarefas e bloqueios sem transparência são uma relação de poder, e a resposta à fragmentação não é o isolamento: é a organização coletiva.',
+      paragrafo2:
+        'Reivindicamos remuneração justa e transparente, proteção social efetiva, segurança no trabalho, direito à organização, transparência algorítmica, proteção contra bloqueios arbitrários e participação dos trabalhadores nas decisões que afetam sua vida.',
+      citacao:
+        '“O trabalho tem valor. Quem trabalha tem direitos. E nenhum algoritmo está acima da dignidade humana.”',
+      pdfUrl: '/assets/Manifesto_Exercito_Comuna_Trabalho_Plataformas.pdf',
+    },
+    apoio: {
+      descricao:
+        'Toda contribuição ajuda a manter a organização, os materiais de formação e as ações nas ruas. Envie qualquer valor pela chave PIX abaixo.',
+      chavePix: 'exercitocomuna@gmail.com',
+      recebedor: 'Ajude a fortalecer nossa causa 🚩',
+    },
+    alistamento: {
+      aberto: true,
+      titulo: 'Alistamento aberto',
+      subtitulo:
+        'Deixe seu e-mail e WhatsApp e receba as próximas convocações do movimento.',
+    },
+    redes: {
+      telegramHandle: '@exercitocomuna',
+      telegramUrl: 'https://t.me/exercitocomuna',
+      instagramHandle: '@exercitocomuna',
+      instagramUrl: 'https://instagram.com/exercitocomuna',
+    },
+  };
+}
+
 function createDefaultStore() {
   return {
+    sessionSecret: crypto.randomBytes(32).toString('hex'),
+    adminAuth: null,
+    siteConfig: createDefaultSiteConfig(),
     alistamentos: [],
     noticias: [],
     enquete: {
       id: 'assembleia-prioridade-2026',
       ativa: true,
       pergunta: 'Qual pauta deve ser prioridade na próxima assembleia?',
+      criadaEm: new Date().toISOString(),
       opcoes: [
         { id: 'salario', texto: 'Salário e emprego', votos: 0 },
         { id: 'moradia', texto: 'Moradia', votos: 0 },
@@ -43,28 +92,79 @@ function createDefaultStore() {
       ],
       votantes: {},
     },
+    enquetesHistorico: [],
   };
+}
+
+function mergeDeep(target, source) {
+  const out = { ...target };
+  if (!source || typeof source !== 'object') return out;
+  for (const key of Object.keys(target)) {
+    if (
+      target[key] &&
+      typeof target[key] === 'object' &&
+      !Array.isArray(target[key]) &&
+      source[key] &&
+      typeof source[key] === 'object' &&
+      !Array.isArray(source[key])
+    ) {
+      out[key] = mergeDeep(target[key], source[key]);
+    } else if (typeof source[key] !== 'undefined') {
+      out[key] = source[key];
+    }
+  }
+  return out;
 }
 
 function loadStore() {
   try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
     if (!fs.existsSync(STORE_PATH)) {
       const initial = createDefaultStore();
       saveStore(initial);
       return initial;
     }
+
     const raw = fs.readFileSync(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed.alistamentos)) parsed.alistamentos = [];
-    if (!Array.isArray(parsed.noticias)) parsed.noticias = [];
-    if (!parsed.enquete) parsed.enquete = createDefaultStore().enquete;
-    if (!parsed.enquete.votantes || typeof parsed.enquete.votantes !== 'object') {
-      parsed.enquete.votantes = {};
+    const defaults = createDefaultStore();
+
+    const normalized = {
+      sessionSecret: parsed.sessionSecret || defaults.sessionSecret,
+      adminAuth: parsed.adminAuth || null,
+      siteConfig: mergeDeep(defaults.siteConfig, parsed.siteConfig),
+      alistamentos: Array.isArray(parsed.alistamentos)
+        ? parsed.alistamentos.map((a) => ({
+            id: a.id || crypto.randomUUID(),
+            email: a.email || '',
+            whatsapp: a.whatsapp || '',
+            status: a.status || 'novo',
+            nucleo: a.nucleo || '',
+            notas: a.notas || '',
+            criadoEm: a.criadoEm || new Date().toISOString(),
+          }))
+        : [],
+      noticias: Array.isArray(parsed.noticias)
+        ? parsed.noticias.map((n) => ({
+            id: n.id || crypto.randomUUID(),
+            titulo: n.titulo || '',
+            resumo: n.resumo || '',
+            imagem: n.imagem || '',
+            link: n.link || '',
+            status: n.status || 'publicada',
+            publicadaEm: n.publicadaEm || new Date().toISOString(),
+          }))
+        : [],
+      enquete: parsed.enquete || defaults.enquete,
+      enquetesHistorico: Array.isArray(parsed.enquetesHistorico) ? parsed.enquetesHistorico : [],
+    };
+
+    if (!normalized.enquete.votantes || typeof normalized.enquete.votantes !== 'object') {
+      normalized.enquete.votantes = {};
     }
-    return parsed;
+    return normalized;
   } catch (err) {
     console.error('Erro ao carregar dados, usando padrão:', err.message);
     return createDefaultStore();
@@ -72,9 +172,7 @@ function loadStore() {
 }
 
 function saveStore(data) {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmpPath = `${STORE_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
   fs.renameSync(tmpPath, STORE_PATH);
@@ -82,17 +180,123 @@ function saveStore(data) {
 
 let store = loadStore();
 
-function sendJson(res, statusCode, payload) {
+// --- Password & Session Helpers ---
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash: derived };
+}
+
+function verifyPassword(password) {
+  if (typeof password !== 'string' || !password.length) return false;
+  if (store.adminAuth && store.adminAuth.salt && store.adminAuth.hash) {
+    const candidate = crypto.scryptSync(password, store.adminAuth.salt, 64);
+    const stored = Buffer.from(store.adminAuth.hash, 'hex');
+    if (candidate.length !== stored.length) return false;
+    return crypto.timingSafeEqual(candidate, stored);
+  }
+  const a = Buffer.from(password);
+  const b = Buffer.from(DEFAULT_ADMIN_PASSWORD);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function signSessionToken() {
+  const payload = JSON.stringify({
+    iat: Date.now(),
+    exp: Date.now() + SESSION_TTL_MS,
+    nonce: crypto.randomBytes(8).toString('hex'),
+  });
+  const encoded = Buffer.from(payload).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', store.sessionSecret)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (typeof token !== 'string' || !token.includes('.')) return false;
+  const [encoded, sig] = token.split('.');
+  if (!encoded || !sig) return false;
+  const expected = crypto
+    .createHmac('sha256', store.sessionSecret)
+    .update(encoded)
+    .digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    return typeof parsed.exp === 'number' && parsed.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  const cookies = {};
+  header.split(';').forEach((pair) => {
+    const idx = pair.indexOf('=');
+    if (idx === -1) return;
+    const key = pair.slice(0, idx).trim();
+    const val = pair.slice(idx + 1).trim();
+    if (key) cookies[key] = decodeURIComponent(val);
+  });
+  return cookies;
+}
+
+function isAdminAuthenticated(req) {
+  const cookies = parseCookies(req);
+  if (cookies[SESSION_COOKIE] && verifySessionToken(cookies[SESSION_COOKIE])) {
+    return true;
+  }
+  const headerPass = req.headers['x-admin-password'];
+  if (typeof headerPass === 'string' && verifyPassword(headerPass)) {
+    return true;
+  }
+  return false;
+}
+
+// Simple login rate limiter per IP
+const loginAttempts = new Map();
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    return { allowed: true };
+  }
+  if (entry.count >= 8) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  return { allowed: true };
+}
+function recordFailedLogin(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+  } else {
+    entry.count += 1;
+  }
+}
+function clearFailedLogin(ip) {
+  loginAttempts.delete(ip);
+}
+
+// --- HTTP Helpers ---
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
+    ...extraHeaders,
   });
   res.end(body);
 }
 
-function readJsonBody(req, maxBytes = 64 * 1024) {
+function readJsonBody(req, maxBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -149,13 +353,47 @@ function buildPublicPoll(voterKey) {
   };
 }
 
-function checkAdminAuth(req) {
-  const provided = req.headers['x-admin-password'] || '';
-  if (typeof provided !== 'string' || provided.length === 0) return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(ADMIN_PASSWORD);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+function buildAdminOverview() {
+  const now = Date.now();
+  const sevenDaysAgo = now - 7 * 24 * 60 * 60 * 1000;
+  const recentAlistamentos = store.alistamentos.filter(
+    (a) => new Date(a.criadoEm || 0).getTime() >= sevenDaysAgo
+  ).length;
+  const publicadas = store.noticias.filter((n) => n.status !== 'rascunho').length;
+  const rascunhos = store.noticias.length - publicadas;
+  const poll = store.enquete;
+  const totalVotos = poll
+    ? poll.opcoes.reduce((acc, opt) => acc + (Number(opt.votos) || 0), 0)
+    : 0;
+
+  return {
+    ok: true,
+    stats: {
+      totalAlistamentos: store.alistamentos.length,
+      alistamentosUltimos7Dias: recentAlistamentos,
+      noticiasPublicadas: publicadas,
+      noticiasRascunho: rascunhos,
+      totalVotosEnquete: totalVotos,
+      enqueteAtiva: Boolean(poll && poll.ativa),
+      alistamentoAberto: Boolean(store.siteConfig.alistamento.aberto),
+    },
+    alistamentos: [...store.alistamentos].sort(
+      (a, b) => new Date(b.criadoEm || 0) - new Date(a.criadoEm || 0)
+    ),
+    noticias: [...store.noticias].sort(
+      (a, b) => new Date(b.publicadaEm || 0) - new Date(a.publicadaEm || 0)
+    ),
+    enquete: {
+      id: poll.id,
+      ativa: Boolean(poll.ativa),
+      pergunta: poll.pergunta,
+      criadaEm: poll.criadaEm || null,
+      totalVotos,
+      opcoes: poll.opcoes.map((o) => ({ id: o.id, texto: o.texto, votos: Number(o.votos) || 0 })),
+    },
+    enquetesHistorico: store.enquetesHistorico,
+    siteConfig: store.siteConfig,
+  };
 }
 
 function serveStaticFile(req, res, pathname) {
@@ -191,7 +429,7 @@ function serveStaticFile(req, res, pathname) {
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    const isAsset = decoded.startsWith('/assets/');
+    const isAsset = decoded.startsWith('/assets/') || decoded.startsWith('/uploads/');
     const headers = {
       'Content-Type': contentType,
       'Content-Length': stats.size,
@@ -211,19 +449,31 @@ function serveStaticFile(req, res, pathname) {
 async function handleApi(req, res, url) {
   const { pathname, searchParams } = url;
 
+  // --- Public APIs ---
   if (pathname === '/health' && req.method === 'GET') {
     return sendJson(res, 200, { status: 'ok', service: 'exercito-comuna-site' });
   }
 
-  // Enlistment count
-  if (pathname === '/api/alistamentos/count' && req.method === 'GET') {
-    return sendJson(res, 200, { count: store.alistamentos.length });
+  if (pathname === '/api/site-config' && req.method === 'GET') {
+    return sendJson(res, 200, { config: store.siteConfig });
   }
 
-  // Enlistment submission
+  if (pathname === '/api/alistamentos/count' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      count: store.alistamentos.length,
+      aberto: Boolean(store.siteConfig.alistamento.aberto),
+    });
+  }
+
   if (pathname === '/api/alistamentos' && req.method === 'POST') {
+    if (!store.siteConfig.alistamento.aberto) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: 'O alistamento está temporariamente pausado.',
+      });
+    }
     try {
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, 32 * 1024);
       const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
       const whatsappRaw = typeof body.whatsapp === 'string' ? body.whatsapp.trim() : '';
       const whatsappDigits = sanitizeWhatsapp(whatsappRaw);
@@ -252,6 +502,9 @@ async function handleApi(req, res, url) {
         id: crypto.randomUUID(),
         email,
         whatsapp: whatsappRaw,
+        status: 'novo',
+        nucleo: '',
+        notas: '',
         criadoEm: new Date().toISOString(),
       });
       saveStore(store);
@@ -268,16 +521,14 @@ async function handleApi(req, res, url) {
     }
   }
 
-  // Live poll read
   if (pathname === '/api/enquete' && req.method === 'GET') {
     const voterKey = (searchParams.get('votante') || '').trim();
     return sendJson(res, 200, buildPublicPoll(voterKey));
   }
 
-  // Live poll vote
   if (pathname === '/api/enquete/votar' && req.method === 'POST') {
     try {
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req, 16 * 1024);
       const optionId = typeof body.optionId === 'string' ? body.optionId.trim() : '';
       const voterKey = typeof body.voterKey === 'string' ? body.voterKey.trim() : '';
 
@@ -310,39 +561,233 @@ async function handleApi(req, res, url) {
     }
   }
 
-  // News list
   if (pathname === '/api/noticias' && req.method === 'GET') {
-    const sorted = [...store.noticias].sort(
-      (a, b) => new Date(b.publicadaEm || 0) - new Date(a.publicadaEm || 0)
-    );
-    return sendJson(res, 200, { noticias: sorted });
+    const published = store.noticias
+      .filter((n) => n.status !== 'rascunho')
+      .sort((a, b) => new Date(b.publicadaEm || 0) - new Date(a.publicadaEm || 0));
+    return sendJson(res, 200, { noticias: published });
   }
 
-  // Admin API routes
+  // --- Admin Auth Endpoints ---
+  if (pathname === '/api/admin/session' && req.method === 'GET') {
+    return sendJson(res, 200, { authenticated: isAdminAuthenticated(req) });
+  }
+
+  if (pathname === '/api/admin/login' && req.method === 'POST') {
+    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'local';
+    const rl = checkRateLimit(ip);
+    if (!rl.allowed) {
+      return sendJson(res, 429, {
+        ok: false,
+        error: `Muitas tentativas. Aguarde ${rl.retryAfterSec}s para tentar novamente.`,
+      });
+    }
+    try {
+      const body = await readJsonBody(req, 16 * 1024);
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!verifyPassword(password)) {
+        recordFailedLogin(ip);
+        return sendJson(res, 401, { ok: false, error: 'Senha inválida.' });
+      }
+      clearFailedLogin(ip);
+      const token = signSessionToken();
+      const maxAge = Math.floor(SESSION_TTL_MS / 1000);
+      const isHttps = req.headers['x-forwarded-proto'] === 'https';
+      const cookie = `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps ? '; Secure' : ''}`;
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Requisição inválida.' });
+    }
+  }
+
+  if (pathname === '/api/admin/logout' && req.method === 'POST') {
+    const cookie = `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+    return sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookie });
+  }
+
+  // --- Protected Admin APIs ---
   if (pathname.startsWith('/api/admin/')) {
-    if (!checkAdminAuth(req)) {
-      return sendJson(res, 401, { ok: false, error: 'Senha de administração inválida.' });
+    if (!isAdminAuthenticated(req)) {
+      return sendJson(res, 401, { ok: false, error: 'Sessão expirada ou não autorizada.' });
     }
 
+    // Overview
     if (pathname === '/api/admin/overview' && req.method === 'GET') {
-      return sendJson(res, 200, {
-        ok: true,
+      return sendJson(res, 200, buildAdminOverview());
+    }
+
+    // Backup JSON download
+    if (pathname === '/api/admin/backup' && req.method === 'GET') {
+      const safeExport = {
+        exportedAt: new Date().toISOString(),
+        siteConfig: store.siteConfig,
         alistamentos: store.alistamentos,
         noticias: store.noticias,
         enquete: store.enquete,
+        enquetesHistorico: store.enquetesHistorico,
+      };
+      const filename = `exercito-comuna-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'no-store',
       });
+      res.end(JSON.stringify(safeExport, null, 2));
+      return;
     }
 
+    // Change Admin Password
+    if (pathname === '/api/admin/password' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 16 * 1024);
+        const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+        const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+        if (!verifyPassword(currentPassword)) {
+          return sendJson(res, 400, { ok: false, error: 'A senha atual está incorreta.' });
+        }
+        if (newPassword.length < 6) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'A nova senha deve ter pelo menos 6 caracteres.',
+          });
+        }
+        store.adminAuth = hashPassword(newPassword);
+        store.sessionSecret = crypto.randomBytes(32).toString('hex');
+        saveStore(store);
+
+        const token = signSessionToken();
+        const maxAge = Math.floor(SESSION_TTL_MS / 1000);
+        const isHttps = req.headers['x-forwarded-proto'] === 'https';
+        const cookie = `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${isHttps ? '; Secure' : ''}`;
+        return sendJson(
+          res,
+          200,
+          { ok: true, message: 'Senha atualizada com sucesso.' },
+          { 'Set-Cookie': cookie }
+        );
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'Erro ao atualizar senha.' });
+      }
+    }
+
+    // Upload image or PDF (base64 data URL)
+    if (pathname === '/api/admin/upload' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 6 * 1024 * 1024);
+        const dataUrl = typeof body.dataUrl === 'string' ? body.dataUrl : '';
+        const match = dataUrl.match(/^data:(image\/(?:png|jpeg|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/);
+        if (!match) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'Formato inválido. Envie PNG, JPG, WEBP ou PDF.',
+          });
+        }
+        const mime = match[1];
+        const buffer = Buffer.from(match[2], 'base64');
+        if (buffer.length > 4 * 1024 * 1024) {
+          return sendJson(res, 413, { ok: false, error: 'Arquivo excede o limite de 4 MB.' });
+        }
+        const extMap = {
+          'image/png': '.png',
+          'image/jpeg': '.jpg',
+          'image/webp': '.webp',
+          'application/pdf': '.pdf',
+        };
+        const ext = extMap[mime];
+        if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+        const fileName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+        fs.writeFileSync(path.join(UPLOADS_DIR, fileName), buffer);
+        return sendJson(res, 201, { ok: true, url: `/uploads/${fileName}` });
+      } catch (err) {
+        const code = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
+        return sendJson(res, code, { ok: false, error: 'Falha no upload do arquivo.' });
+      }
+    }
+
+    // --- Admin Alistamentos CRUD ---
+    if (pathname === '/api/admin/alistamentos' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 32 * 1024);
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        const whatsapp = typeof body.whatsapp === 'string' ? body.whatsapp.trim() : '';
+        const status = ['novo', 'contatado', 'nucleo', 'arquivado'].includes(body.status)
+          ? body.status
+          : 'novo';
+        const nucleo = typeof body.nucleo === 'string' ? body.nucleo.trim().slice(0, 120) : '';
+        const notas = typeof body.notas === 'string' ? body.notas.trim().slice(0, 500) : '';
+
+        if (!isValidEmail(email)) {
+          return sendJson(res, 400, { ok: false, error: 'Informe um e-mail válido.' });
+        }
+        if (sanitizeWhatsapp(whatsapp).length < 10) {
+          return sendJson(res, 400, { ok: false, error: 'Informe um WhatsApp válido com DDD.' });
+        }
+        if (store.alistamentos.some((a) => a.email === email)) {
+          return sendJson(res, 409, { ok: false, error: 'Este e-mail já está cadastrado.' });
+        }
+
+        const entry = {
+          id: crypto.randomUUID(),
+          email,
+          whatsapp,
+          status,
+          nucleo,
+          notas,
+          criadoEm: new Date().toISOString(),
+        };
+        store.alistamentos.push(entry);
+        saveStore(store);
+        return sendJson(res, 201, { ok: true, alistamento: entry });
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'Dados inválidos.' });
+      }
+    }
+
+    if (pathname.startsWith('/api/admin/alistamentos/')) {
+      const id = decodeURIComponent(pathname.replace('/api/admin/alistamentos/', '')).trim();
+      const idx = store.alistamentos.findIndex((a) => a.id === id);
+      if (idx === -1) {
+        return sendJson(res, 404, { ok: false, error: 'Alistamento não encontrado.' });
+      }
+
+      if (req.method === 'PATCH') {
+        try {
+          const body = await readJsonBody(req, 32 * 1024);
+          const item = store.alistamentos[idx];
+          if (['novo', 'contatado', 'nucleo', 'arquivado'].includes(body.status)) {
+            item.status = body.status;
+          }
+          if (typeof body.nucleo === 'string') item.nucleo = body.nucleo.trim().slice(0, 120);
+          if (typeof body.notas === 'string') item.notas = body.notas.trim().slice(0, 500);
+          if (typeof body.whatsapp === 'string' && sanitizeWhatsapp(body.whatsapp).length >= 10) {
+            item.whatsapp = body.whatsapp.trim();
+          }
+          saveStore(store);
+          return sendJson(res, 200, { ok: true, alistamento: item });
+        } catch {
+          return sendJson(res, 400, { ok: false, error: 'Dados inválidos.' });
+        }
+      }
+
+      if (req.method === 'DELETE') {
+        store.alistamentos.splice(idx, 1);
+        saveStore(store);
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    // --- Admin Notícias CRUD ---
     if (pathname === '/api/admin/noticias' && req.method === 'POST') {
       try {
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, 64 * 1024);
         const titulo = typeof body.titulo === 'string' ? body.titulo.trim() : '';
         const resumo = typeof body.resumo === 'string' ? body.resumo.trim() : '';
         const imagem = typeof body.imagem === 'string' ? body.imagem.trim() : '';
         const link = typeof body.link === 'string' ? body.link.trim() : '';
+        const status = body.status === 'rascunho' ? 'rascunho' : 'publicada';
         const publicadaEm =
           typeof body.publicadaEm === 'string' && body.publicadaEm.trim()
-            ? body.publicadaEm.trim()
+            ? new Date(body.publicadaEm).toISOString()
             : new Date().toISOString();
 
         if (!titulo || !resumo) {
@@ -355,30 +800,55 @@ async function handleApi(req, res, url) {
           resumo,
           imagem,
           link,
+          status,
           publicadaEm,
         };
         store.noticias.unshift(item);
         saveStore(store);
         return sendJson(res, 201, { ok: true, noticia: item });
       } catch {
-        return sendJson(res, 400, { ok: false, error: 'Dados inválidos.' });
+        return sendJson(res, 400, { ok: false, error: 'Dados inválidos para notícia.' });
       }
     }
 
-    if (pathname.startsWith('/api/admin/noticias/') && req.method === 'DELETE') {
-      const id = pathname.replace('/api/admin/noticias/', '').trim();
-      const before = store.noticias.length;
-      store.noticias = store.noticias.filter((n) => n.id !== id);
-      if (store.noticias.length === before) {
+    if (pathname.startsWith('/api/admin/noticias/')) {
+      const id = decodeURIComponent(pathname.replace('/api/admin/noticias/', '')).trim();
+      const idx = store.noticias.findIndex((n) => n.id === id);
+      if (idx === -1) {
         return sendJson(res, 404, { ok: false, error: 'Notícia não encontrada.' });
       }
-      saveStore(store);
-      return sendJson(res, 200, { ok: true });
+
+      if (req.method === 'PUT') {
+        try {
+          const body = await readJsonBody(req, 64 * 1024);
+          const item = store.noticias[idx];
+          if (typeof body.titulo === 'string' && body.titulo.trim()) item.titulo = body.titulo.trim();
+          if (typeof body.resumo === 'string' && body.resumo.trim()) item.resumo = body.resumo.trim();
+          if (typeof body.imagem === 'string') item.imagem = body.imagem.trim();
+          if (typeof body.link === 'string') item.link = body.link.trim();
+          if (body.status === 'rascunho' || body.status === 'publicada') item.status = body.status;
+          if (typeof body.publicadaEm === 'string' && body.publicadaEm.trim()) {
+            const d = new Date(body.publicadaEm);
+            if (!Number.isNaN(d.getTime())) item.publicadaEm = d.toISOString();
+          }
+          saveStore(store);
+          return sendJson(res, 200, { ok: true, noticia: item });
+        } catch {
+          return sendJson(res, 400, { ok: false, error: 'Dados inválidos.' });
+        }
+      }
+
+      if (req.method === 'DELETE') {
+        store.noticias.splice(idx, 1);
+        saveStore(store);
+        return sendJson(res, 200, { ok: true });
+      }
     }
 
+    // --- Admin Enquete Management ---
     if (pathname === '/api/admin/enquete' && req.method === 'POST') {
       try {
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, 32 * 1024);
         const ativa = body.ativa !== false;
         const pergunta = typeof body.pergunta === 'string' ? body.pergunta.trim() : '';
         const opcoesRaw = Array.isArray(body.opcoes) ? body.opcoes : [];
@@ -388,7 +858,8 @@ async function handleApi(req, res, url) {
             texto: String(txt || '').trim(),
             votos: 0,
           }))
-          .filter((o) => o.texto.length > 0);
+          .filter((o) => o.texto.length > 0)
+          .slice(0, 10);
 
         if (ativa && (!pergunta || opcoes.length < 2)) {
           return sendJson(res, 400, {
@@ -397,10 +868,28 @@ async function handleApi(req, res, url) {
           });
         }
 
+        // Archive previous poll if it had a question
+        if (store.enquete && store.enquete.pergunta) {
+          const prevTotal = store.enquete.opcoes.reduce((s, o) => s + (Number(o.votos) || 0), 0);
+          store.enquetesHistorico.unshift({
+            id: store.enquete.id,
+            pergunta: store.enquete.pergunta,
+            totalVotos: prevTotal,
+            encerradaEm: new Date().toISOString(),
+            opcoes: store.enquete.opcoes.map((o) => ({
+              id: o.id,
+              texto: o.texto,
+              votos: Number(o.votos) || 0,
+            })),
+          });
+          store.enquetesHistorico = store.enquetesHistorico.slice(0, 20);
+        }
+
         store.enquete = {
           id: `enquete-${Date.now()}`,
           ativa,
           pergunta,
+          criadaEm: new Date().toISOString(),
           opcoes,
           votantes: {},
         };
@@ -408,6 +897,47 @@ async function handleApi(req, res, url) {
         return sendJson(res, 200, { ok: true, enquete: store.enquete });
       } catch {
         return sendJson(res, 400, { ok: false, error: 'Dados inválidos para enquete.' });
+      }
+    }
+
+    if (pathname === '/api/admin/enquete/toggle' && req.method === 'POST') {
+      store.enquete.ativa = !store.enquete.ativa;
+      saveStore(store);
+      return sendJson(res, 200, { ok: true, ativa: store.enquete.ativa });
+    }
+
+    if (pathname === '/api/admin/enquete/reset' && req.method === 'POST') {
+      store.enquete.opcoes.forEach((o) => {
+        o.votos = 0;
+      });
+      store.enquete.votantes = {};
+      saveStore(store);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (pathname.startsWith('/api/admin/enquete/historico/') && req.method === 'DELETE') {
+      const id = decodeURIComponent(pathname.replace('/api/admin/enquete/historico/', '')).trim();
+      store.enquetesHistorico = store.enquetesHistorico.filter((h) => h.id !== id);
+      saveStore(store);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // --- Admin Site Config ---
+    if (pathname === '/api/admin/config' && req.method === 'PUT') {
+      try {
+        const body = await readJsonBody(req, 64 * 1024);
+        const next = mergeDeep(store.siteConfig, body);
+        if (Array.isArray(body.ticker)) {
+          next.ticker = body.ticker
+            .map((t) => String(t || '').trim().toUpperCase())
+            .filter(Boolean)
+            .slice(0, 12);
+        }
+        store.siteConfig = next;
+        saveStore(store);
+        return sendJson(res, 200, { ok: true, siteConfig: store.siteConfig });
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'Configuração inválida.' });
       }
     }
   }

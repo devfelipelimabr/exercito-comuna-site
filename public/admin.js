@@ -1,0 +1,947 @@
+'use strict';
+
+(() => {
+  const TAB_TITLES = {
+    overview: 'Visão Geral',
+    alistamentos: 'Alistamentos',
+    noticias: 'Notícias',
+    enquete: 'Enquete ao Vivo',
+    conteudo: 'Conteúdo do Site',
+    sistema: 'Segurança & Backup',
+  };
+
+  const STATUS_META = {
+    novo: { label: 'Novo', cls: 'is-warn' },
+    contatado: { label: 'Contatado', cls: 'is-ok' },
+    nucleo: { label: 'Em núcleo', cls: 'is-ok' },
+    arquivado: { label: 'Arquivado', cls: 'is-muted' },
+  };
+
+  let state = {
+    activeTab: 'overview',
+    stats: {},
+    alistamentos: [],
+    noticias: [],
+    enquete: null,
+    enquetesHistorico: [],
+    siteConfig: null,
+  };
+
+  let confirmCallback = null;
+
+  // --- Helpers ---
+  function esc(v) {
+    return String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatDateTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+
+  function formatDateShort(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function toast(message, type = 'info') {
+    const stack = document.getElementById('toast-stack');
+    if (!stack) return;
+    const el = document.createElement('div');
+    el.className = `toast ${type === 'error' ? 'is-error' : type === 'success' ? 'is-success' : ''}`;
+    el.textContent = message;
+    stack.appendChild(el);
+    setTimeout(() => el.remove(), 3800);
+  }
+
+  async function api(url, options = {}) {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+      },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && !url.includes('/login') && !url.includes('/session')) {
+      showLogin();
+      toast('Sua sessão expirou. Faça login novamente.', 'error');
+    }
+    return { res, data };
+  }
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = false;
+  }
+
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
+  }
+
+  function askConfirm(title, message, onConfirm) {
+    document.getElementById('confirm-modal-title').textContent = title;
+    document.getElementById('confirm-modal-msg').textContent = message;
+    confirmCallback = onConfirm;
+    openModal('confirm-modal');
+  }
+
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // --- Shell & Auth ---
+  const loginScreen = document.getElementById('login-screen');
+  const adminShell = document.getElementById('admin-shell');
+  const sidebar = document.getElementById('sidebar');
+  const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+
+  function showLogin() {
+    loginScreen.hidden = false;
+    adminShell.hidden = true;
+    document.getElementById('login-password').focus();
+  }
+
+  function showShell() {
+    loginScreen.hidden = true;
+    adminShell.hidden = false;
+  }
+
+  function setSidebarOpen(open) {
+    sidebar.classList.toggle('is-open', open);
+    sidebarBackdrop.hidden = !open;
+  }
+
+  function switchTab(tab) {
+    if (!TAB_TITLES[tab]) return;
+    state.activeTab = tab;
+    document.getElementById('topbar-title').textContent = TAB_TITLES[tab];
+
+    document.querySelectorAll('.nav-item[data-tab]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.tab === tab);
+    });
+    document.querySelectorAll('[data-panel]').forEach((panel) => {
+      panel.hidden = panel.dataset.panel !== tab;
+    });
+    setSidebarOpen(false);
+  }
+
+  // --- Data Loading ---
+  async function loadOverview(silent = false) {
+    const { res, data } = await api('/api/admin/overview');
+    if (!res.ok || !data.ok) return false;
+
+    state.stats = data.stats || {};
+    state.alistamentos = data.alistamentos || [];
+    state.noticias = data.noticias || [];
+    state.enquete = data.enquete || null;
+    state.enquetesHistorico = data.enquetesHistorico || [];
+    state.siteConfig = data.siteConfig || null;
+
+    renderAll();
+    if (!silent) toast('Dados atualizados.', 'success');
+    return true;
+  }
+
+  function renderAll() {
+    renderKPIs();
+    renderOverviewPanels();
+    renderAlistamentosTable();
+    renderNoticiasList();
+    renderEnquetePanel();
+    populateSiteConfigForm();
+  }
+
+  // --- Render: KPIs & Overview ---
+  function renderKPIs() {
+    const s = state.stats;
+    document.getElementById('badge-alistamentos').textContent = s.totalAlistamentos ?? 0;
+    document.getElementById('badge-noticias').textContent = s.noticiasPublicadas ?? 0;
+    document.getElementById('badge-votos').textContent = s.totalVotosEnquete ?? 0;
+
+    document.getElementById('kpi-alistamentos').textContent = s.totalAlistamentos ?? 0;
+    document.getElementById('kpi-alistamentos-sub').textContent = `${s.alistamentosUltimos7Dias ?? 0} nos últimos 7 dias`;
+    document.getElementById('kpi-noticias').textContent = s.noticiasPublicadas ?? 0;
+    document.getElementById('kpi-noticias-sub').textContent = `${s.noticiasRascunho ?? 0} rascunho(s)`;
+    document.getElementById('kpi-votos').textContent = s.totalVotosEnquete ?? 0;
+    document.getElementById('kpi-votos-sub').textContent = s.enqueteAtiva ? 'Enquete ativa no site' : 'Enquete pausada';
+    document.getElementById('kpi-status-alistamento').textContent = s.alistamentoAberto ? 'ABERTO' : 'PAUSADO';
+  }
+
+  function renderPollBarsHtml(enquete) {
+    if (!enquete || !Array.isArray(enquete.opcoes)) {
+      return '<div class="empty-state">Nenhuma enquete cadastrada.</div>';
+    }
+    const total = enquete.opcoes.reduce((sum, o) => sum + (Number(o.votos) || 0), 0);
+    return enquete.opcoes
+      .map((o) => {
+        const pct = total > 0 ? Math.round((o.votos / total) * 100) : 0;
+        return `
+          <div class="poll-bar-row">
+            <span class="poll-bar-fill" style="width:${pct}%"></span>
+            <span class="poll-bar-text">${esc(o.texto)}</span>
+            <span class="poll-bar-stats">${pct}% (${o.votos})</span>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function renderOverviewPanels() {
+    const recent = state.alistamentos.slice(0, 5);
+    const box = document.getElementById('overview-alistamentos');
+    if (!recent.length) {
+      box.innerHTML = '<div class="empty-state">Nenhum alistamento registrado ainda.</div>';
+    } else {
+      box.innerHTML = `
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>E-mail</th><th>WhatsApp</th><th>Status</th></tr></thead>
+            <tbody>
+              ${recent
+                .map((a) => {
+                  const m = STATUS_META[a.status] || STATUS_META.novo;
+                  return `
+                    <tr>
+                      <td>${esc(a.email)}</td>
+                      <td class="mono">${esc(a.whatsapp)}</td>
+                      <td><span class="status-pill ${m.cls}">${m.label}</span></td>
+                    </tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    document.getElementById('overview-poll-question').textContent = state.enquete
+      ? `${state.enquete.pergunta} (${state.enquete.ativa ? 'Ativa' : 'Pausada'})`
+      : 'Sem enquete ativa';
+    document.getElementById('overview-poll-bars').innerHTML = renderPollBarsHtml(state.enquete);
+  }
+
+  // --- Render: Alistamentos ---
+  function getFilteredAlistamentos() {
+    const q = (document.getElementById('filter-alistamento-search').value || '').trim().toLowerCase();
+    const st = document.getElementById('filter-alistamento-status').value;
+    return state.alistamentos.filter((a) => {
+      if (st !== 'todos' && a.status !== st) return false;
+      if (!q) return true;
+      return (
+        a.email.toLowerCase().includes(q) ||
+        a.whatsapp.toLowerCase().includes(q) ||
+        (a.nucleo || '').toLowerCase().includes(q) ||
+        (a.notas || '').toLowerCase().includes(q)
+      );
+    });
+  }
+
+  function renderAlistamentosTable() {
+    const list = getFilteredAlistamentos();
+    document.getElementById('alistamentos-filter-count').textContent =
+      list.length === 1 ? '1 registro' : `${list.length} registros`;
+
+    const tbody = document.getElementById('alistamentos-tbody');
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--marca-taupe);padding:1.5rem">Nenhum alistamento encontrado.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = list
+      .map((a) => {
+        const digits = a.whatsapp.replace(/\D/g, '');
+        const waHref = digits.length >= 10 ? `https://wa.me/${digits.startsWith('55') ? digits : `55${digits}`}` : '';
+        return `
+          <tr>
+            <td>
+              <div><strong>${esc(a.email)}</strong></div>
+              <div class="mono" style="color:var(--marca-taupe)">
+                ${esc(a.whatsapp)}
+                ${waHref ? ` · <a href="${waHref}" target="_blank" rel="noopener noreferrer" style="color:var(--marca-ouro)">WhatsApp ↗</a>` : ''}
+              </div>
+            </td>
+            <td>
+              <select class="select" data-inline-status="${esc(a.id)}" style="min-width:130px;padding:0.35rem 0.5rem;font-size:0.86rem">
+                <option value="novo" ${a.status === 'novo' ? 'selected' : ''}>Novo</option>
+                <option value="contatado" ${a.status === 'contatado' ? 'selected' : ''}>Contatado</option>
+                <option value="nucleo" ${a.status === 'nucleo' ? 'selected' : ''}>Em núcleo</option>
+                <option value="arquivado" ${a.status === 'arquivado' ? 'selected' : ''}>Arquivado</option>
+              </select>
+            </td>
+            <td>
+              <div>${a.nucleo ? esc(a.nucleo) : '<span style="color:var(--marca-taupe)">Sem núcleo</span>'}</div>
+              ${a.notas ? `<div class="field-hint">${esc(a.notas)}</div>` : ''}
+            </td>
+            <td class="mono">${formatDateTime(a.criadoEm)}</td>
+            <td>
+              <div class="toolbar-group">
+                <button class="btn btn-ghost btn-sm" type="button" data-edit-alistamento="${esc(a.id)}">Editar</button>
+                <button class="btn btn-danger btn-sm" type="button" data-del-alistamento="${esc(a.id)}">Excluir</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    tbody.querySelectorAll('[data-inline-status]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const id = sel.dataset.inlineStatus;
+        const { res } = await api(`/api/admin/alistamentos/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: sel.value }),
+        });
+        if (res.ok) {
+          toast('Status atualizado.', 'success');
+          loadOverview(true);
+        } else {
+          toast('Erro ao atualizar status.', 'error');
+        }
+      });
+    });
+
+    tbody.querySelectorAll('[data-edit-alistamento]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.alistamentos.find((x) => x.id === btn.dataset.editAlistamento);
+        if (!item) return;
+        document.getElementById('alistamento-modal-title').textContent = 'Editar contato';
+        document.getElementById('am-id').value = item.id;
+        document.getElementById('am-email').value = item.email;
+        document.getElementById('am-email').disabled = true;
+        document.getElementById('am-whatsapp').value = item.whatsapp;
+        document.getElementById('am-status').value = item.status || 'novo';
+        document.getElementById('am-nucleo').value = item.nucleo || '';
+        document.getElementById('am-notas').value = item.notas || '';
+        openModal('alistamento-modal');
+      });
+    });
+
+    tbody.querySelectorAll('[data-del-alistamento]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.alistamentos.find((x) => x.id === btn.dataset.delAlistamento);
+        if (!item) return;
+        askConfirm('Excluir contato', `Deseja remover ${item.email} da base de alistamentos?`, async () => {
+          const { res } = await api(`/api/admin/alistamentos/${encodeURIComponent(item.id)}`, {
+            method: 'DELETE',
+          });
+          if (res.ok) {
+            toast('Contato removido.', 'success');
+            loadOverview(true);
+          } else {
+            toast('Não foi possível excluir.', 'error');
+          }
+        });
+      });
+    });
+  }
+
+  function exportAlistamentosCsv() {
+    if (!state.alistamentos.length) {
+      toast('Não há alistamentos para exportar.', 'error');
+      return;
+    }
+    const header = ['Email', 'WhatsApp', 'Status', 'Nucleo', 'Notas', 'Data'];
+    const rows = state.alistamentos.map((a) => [
+      a.email,
+      a.whatsapp,
+      a.status,
+      a.nucleo || '',
+      (a.notas || '').replace(/\r?\n/g, ' '),
+      formatDateTime(a.criadoEm),
+    ]);
+    const csv =
+      '\uFEFF' +
+      [header, ...rows]
+        .map((cols) => cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';'))
+        .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `alistamentos-exercito-comuna-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast('CSV exportado!', 'success');
+  }
+
+  // --- Render: Notícias ---
+  function renderNoticiasList() {
+    const wrap = document.getElementById('noticias-admin-list');
+    if (!state.noticias.length) {
+      wrap.innerHTML =
+        '<div class="empty-state">Nenhuma notícia cadastrada ainda. Clique em <strong>+ Nova notícia</strong> para publicar no carrossel do site.</div>';
+      return;
+    }
+
+    wrap.innerHTML = state.noticias
+      .map((n, idx) => {
+        const img = n.imagem || `/assets/news-fallback-${(idx % 3) + 1}.png`;
+        const isDraft = n.status === 'rascunho';
+        return `
+          <article class="news-admin-card">
+            <img class="news-thumb" src="${esc(img)}" alt="${esc(n.titulo)}">
+            <div>
+              <div class="toolbar-group" style="margin-bottom:0.35rem">
+                <span class="status-pill ${isDraft ? 'is-muted' : 'is-ok'}">${isDraft ? 'Rascunho' : 'Publicada'}</span>
+                <span class="field-hint">${formatDateShort(n.publicadaEm)}</span>
+              </div>
+              <h3 style="margin:0;font-family:var(--font-display);font-weight:400;text-transform:uppercase;font-size:1.1rem">${esc(n.titulo)}</h3>
+              <p style="margin:0.35rem 0 0;color:var(--marca-areia);font-size:0.93rem">${esc(n.resumo)}</p>
+              ${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer" class="field-hint" style="color:var(--marca-ouro)">${esc(n.link)} ↗</a>` : ''}
+            </div>
+            <div class="toolbar-group">
+              <button class="btn btn-ghost btn-sm" type="button" data-toggle-news="${esc(n.id)}">${isDraft ? 'Publicar' : 'Ocultar'}</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-edit-news="${esc(n.id)}">Editar</button>
+              <button class="btn btn-danger btn-sm" type="button" data-del-news="${esc(n.id)}">Excluir</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    wrap.querySelectorAll('[data-toggle-news]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const item = state.noticias.find((x) => x.id === btn.dataset.toggleNews);
+        if (!item) return;
+        const nextStatus = item.status === 'rascunho' ? 'publicada' : 'rascunho';
+        const { res } = await api(`/api/admin/noticias/${encodeURIComponent(item.id)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        if (res.ok) {
+          toast(nextStatus === 'publicada' ? 'Notícia publicada!' : 'Movida para rascunho.', 'success');
+          loadOverview(true);
+        }
+      });
+    });
+
+    wrap.querySelectorAll('[data-edit-news]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.noticias.find((x) => x.id === btn.dataset.editNews);
+        if (!item) return;
+        openNewsModal(item);
+      });
+    });
+
+    wrap.querySelectorAll('[data-del-news]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.noticias.find((x) => x.id === btn.dataset.delNews);
+        if (!item) return;
+        askConfirm('Excluir notícia', `Excluir permanentemente “${item.titulo}”?`, async () => {
+          const { res } = await api(`/api/admin/noticias/${encodeURIComponent(item.id)}`, {
+            method: 'DELETE',
+          });
+          if (res.ok) {
+            toast('Notícia excluída.', 'success');
+            loadOverview(true);
+          }
+        });
+      });
+    });
+  }
+
+  function openNewsModal(item = null) {
+    document.getElementById('noticia-modal-title').textContent = item ? 'Editar notícia' : 'Nova notícia';
+    document.getElementById('nm-id').value = item ? item.id : '';
+    document.getElementById('nm-titulo').value = item ? item.titulo : '';
+    document.getElementById('nm-resumo').value = item ? item.resumo : '';
+    document.getElementById('nm-status').value = item ? item.status || 'publicada' : 'publicada';
+    document.getElementById('nm-data').value = (item?.publicadaEm || new Date().toISOString()).slice(0, 10);
+    document.getElementById('nm-link').value = item ? item.link || '' : '';
+    document.getElementById('nm-imagem').value = item ? item.imagem || '' : '';
+    document.getElementById('nm-imagem-file').value = '';
+    updatePresetSelection();
+    openModal('noticia-modal');
+  }
+
+  function updatePresetSelection() {
+    const val = document.getElementById('nm-imagem').value.trim();
+    document.querySelectorAll('[data-preset-img]').forEach((btn) => {
+      btn.classList.toggle('is-selected', btn.dataset.presetImg === val);
+    });
+  }
+
+  // --- Render: Enquete ---
+  function renderEnquetePanel() {
+    const poll = state.enquete;
+    const statusEl = document.getElementById('poll-current-status');
+    const toggleBtn = document.getElementById('btn-poll-toggle');
+
+    if (poll) {
+      statusEl.innerHTML = `<span class="status-pill ${poll.ativa ? 'is-ok' : 'is-muted'}">${poll.ativa ? 'Ativa no site' : 'Pausada'}</span> · ${poll.totalVotos} voto(s) no total`;
+      toggleBtn.textContent = poll.ativa ? 'Pausar enquete' : 'Reativar enquete';
+      document.getElementById('poll-current-title').textContent = poll.pergunta || 'Sem pergunta';
+      document.getElementById('poll-current-bars').innerHTML = renderPollBarsHtml(poll);
+    }
+
+    const histWrap = document.getElementById('poll-history-list');
+    if (!state.enquetesHistorico.length) {
+      histWrap.innerHTML = '<div class="empty-state">Nenhuma enquete encerrada ainda.</div>';
+    } else {
+      histWrap.innerHTML = state.enquetesHistorico
+        .map(
+          (h) => `
+          <div style="border:1px solid var(--marca-borda);background:var(--marca-painel);padding:1rem;display:grid;gap:0.75rem">
+            <div class="toolbar">
+              <div>
+                <strong>${esc(h.pergunta)}</strong>
+                <div class="field-hint">Encerrada em ${formatDateTime(h.encerradaEm)} · ${h.totalVotos} voto(s)</div>
+              </div>
+              <button class="btn btn-danger btn-sm" type="button" data-del-hist="${esc(h.id)}">Remover</button>
+            </div>
+            <div class="poll-bar-list">${renderPollBarsHtml(h)}</div>
+          </div>
+        `
+        )
+        .join('');
+
+      histWrap.querySelectorAll('[data-del-hist]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const { res } = await api(
+            `/api/admin/enquete/historico/${encodeURIComponent(btn.dataset.delHist)}`,
+            { method: 'DELETE' }
+          );
+          if (res.ok) {
+            toast('Registro removido do histórico.', 'success');
+            loadOverview(true);
+          }
+        });
+      });
+    }
+  }
+
+  function resetPollOptionBuilder(defaults = ['', '']) {
+    const wrap = document.getElementById('poll-options-builder');
+    wrap.innerHTML = '';
+    defaults.forEach((val) => addPollOptionRow(val));
+  }
+
+  function addPollOptionRow(value = '') {
+    const wrap = document.getElementById('poll-options-builder');
+    if (wrap.children.length >= 10) {
+      toast('Máximo de 10 opções por enquete.', 'error');
+      return;
+    }
+    const row = document.createElement('div');
+    row.className = 'option-editor-row';
+    row.innerHTML = `
+      <input class="input poll-opt-input" type="text" required placeholder="Texto da opção" value="${esc(value)}">
+      <button class="btn btn-ghost btn-sm" type="button" aria-label="Remover opção">✕</button>
+    `;
+    row.querySelector('button').addEventListener('click', () => {
+      if (wrap.children.length <= 2) {
+        toast('A enquete precisa de pelo menos 2 opções.', 'error');
+        return;
+      }
+      row.remove();
+    });
+    wrap.appendChild(row);
+  }
+
+  // --- Site Config Form ---
+  function populateSiteConfigForm() {
+    const c = state.siteConfig;
+    if (!c) return;
+    document.getElementById('cfg-hero-eyebrow').value = c.hero?.eyebrow || '';
+    document.getElementById('cfg-hero-titulo').value = c.hero?.titulo || '';
+    document.getElementById('cfg-hero-subtitulo').value = c.hero?.subtitulo || '';
+    document.getElementById('cfg-ticker').value = (c.ticker || []).join(', ');
+    document.getElementById('cfg-manifesto-sub').value = c.manifesto?.subtitulo || '';
+    document.getElementById('cfg-manifesto-p1').value = c.manifesto?.paragrafo1 || '';
+    document.getElementById('cfg-manifesto-p2').value = c.manifesto?.paragrafo2 || '';
+    document.getElementById('cfg-manifesto-quote').value = c.manifesto?.citacao || '';
+    document.getElementById('cfg-manifesto-pdf').value = c.manifesto?.pdfUrl || '';
+    document.getElementById('cfg-pix-chave').value = c.apoio?.chavePix || '';
+    document.getElementById('cfg-pix-recebedor').value = c.apoio?.recebedor || '';
+    document.getElementById('cfg-pix-desc').value = c.apoio?.descricao || '';
+    document.getElementById('cfg-alistamento-aberto').checked = c.alistamento?.aberto !== false;
+    document.getElementById('cfg-alistamento-titulo').value = c.alistamento?.titulo || '';
+    document.getElementById('cfg-alistamento-sub').value = c.alistamento?.subtitulo || '';
+    document.getElementById('cfg-telegram-url').value = c.redes?.telegramUrl || '';
+    document.getElementById('cfg-instagram-url').value = c.redes?.instagramUrl || '';
+  }
+
+  // --- Event Listeners ---
+  document.getElementById('toggle-login-pass').addEventListener('click', (e) => {
+    const inp = document.getElementById('login-password');
+    const isPass = inp.type === 'password';
+    inp.type = isPass ? 'text' : 'password';
+    e.currentTarget.textContent = isPass ? 'Ocultar' : 'Mostrar';
+  });
+
+  document.getElementById('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('login-error');
+    const btn = document.getElementById('login-submit');
+    errEl.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'Entrando...';
+
+    const { res, data } = await api('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ password: document.getElementById('login-password').value }),
+    });
+
+    btn.disabled = false;
+    btn.textContent = 'Entrar no painel';
+
+    if (!res.ok || !data.ok) {
+      errEl.textContent = data.error || 'Senha inválida.';
+      return;
+    }
+
+    document.getElementById('login-password').value = '';
+    showShell();
+    await loadOverview(true);
+    toast('Bem-vindo ao painel administrativo.', 'success');
+  });
+
+  document.getElementById('btn-logout').addEventListener('click', async () => {
+    await api('/api/admin/logout', { method: 'POST' });
+    showLogin();
+    toast('Sessão encerrada.');
+  });
+
+  document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+    setSidebarOpen(!sidebar.classList.contains('is-open'));
+  });
+  sidebarBackdrop.addEventListener('click', () => setSidebarOpen(false));
+
+  document.querySelectorAll('.nav-item[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+  document.querySelectorAll('[data-go-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.goTab));
+  });
+
+  document.getElementById('btn-refresh').addEventListener('click', () => loadOverview(false));
+  document.getElementById('btn-quick-news').addEventListener('click', () => {
+    switchTab('noticias');
+    openNewsModal(null);
+  });
+  document.getElementById('btn-new-news').addEventListener('click', () => openNewsModal(null));
+
+  // Filters
+  document.getElementById('filter-alistamento-search').addEventListener('input', renderAlistamentosTable);
+  document.getElementById('filter-alistamento-status').addEventListener('change', renderAlistamentosTable);
+
+  // Alistamento actions
+  document.getElementById('btn-add-alistamento').addEventListener('click', () => {
+    document.getElementById('alistamento-modal-title').textContent = 'Adicionar contato';
+    document.getElementById('am-id').value = '';
+    document.getElementById('am-email').value = '';
+    document.getElementById('am-email').disabled = false;
+    document.getElementById('am-whatsapp').value = '';
+    document.getElementById('am-status').value = 'novo';
+    document.getElementById('am-nucleo').value = '';
+    document.getElementById('am-notas').value = '';
+    openModal('alistamento-modal');
+  });
+
+  document.getElementById('alistamento-modal-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('am-id').value;
+    const payload = {
+      email: document.getElementById('am-email').value.trim(),
+      whatsapp: document.getElementById('am-whatsapp').value.trim(),
+      status: document.getElementById('am-status').value,
+      nucleo: document.getElementById('am-nucleo').value.trim(),
+      notas: document.getElementById('am-notas').value.trim(),
+    };
+
+    const { res, data } = id
+      ? await api(`/api/admin/alistamentos/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+      : await api('/api/admin/alistamentos', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+
+    if (!res.ok || !data.ok) {
+      toast(data.error || 'Erro ao salvar contato.', 'error');
+      return;
+    }
+    closeModal('alistamento-modal');
+    toast(id ? 'Contato atualizado!' : 'Contato adicionado!', 'success');
+    loadOverview(true);
+  });
+
+  document.getElementById('btn-export-csv').addEventListener('click', exportAlistamentosCsv);
+  document.getElementById('btn-export-csv-sys').addEventListener('click', exportAlistamentosCsv);
+
+  document.getElementById('btn-copy-emails').addEventListener('click', async () => {
+    const emails = getFilteredAlistamentos().map((a) => a.email).join(', ');
+    if (!emails) {
+      toast('Nenhum e-mail para copiar.', 'error');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(emails);
+      toast('E-mails copiados para a área de transferência!', 'success');
+    } catch {
+      toast('Não foi possível copiar automaticamente.', 'error');
+    }
+  });
+
+  // News Modal
+  document.getElementById('nm-imagem').addEventListener('input', updatePresetSelection);
+  document.querySelectorAll('[data-preset-img]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.getElementById('nm-imagem').value = btn.dataset.presetImg;
+      updatePresetSelection();
+    });
+  });
+
+  document.getElementById('nm-imagem-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      const { res, data } = await api('/api/admin/upload', {
+        method: 'POST',
+        body: JSON.stringify({ dataUrl }),
+      });
+      if (res.ok && data.url) {
+        document.getElementById('nm-imagem').value = data.url;
+        updatePresetSelection();
+        toast('Imagem enviada com sucesso!', 'success');
+      } else {
+        toast(data.error || 'Erro ao enviar imagem.', 'error');
+      }
+    } catch {
+      toast('Falha ao ler arquivo.', 'error');
+    }
+  });
+
+  document.getElementById('noticia-modal-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = document.getElementById('nm-id').value;
+    const dateVal = document.getElementById('nm-data').value;
+    const payload = {
+      titulo: document.getElementById('nm-titulo').value.trim(),
+      resumo: document.getElementById('nm-resumo').value.trim(),
+      status: document.getElementById('nm-status').value,
+      publicadaEm: dateVal ? `${dateVal}T12:00:00.000Z` : new Date().toISOString(),
+      link: document.getElementById('nm-link').value.trim(),
+      imagem: document.getElementById('nm-imagem').value.trim(),
+    };
+
+    const { res, data } = id
+      ? await api(`/api/admin/noticias/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        })
+      : await api('/api/admin/noticias', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+
+    if (!res.ok || !data.ok) {
+      toast(data.error || 'Erro ao salvar notícia.', 'error');
+      return;
+    }
+    closeModal('noticia-modal');
+    toast(id ? 'Notícia atualizada!' : 'Notícia salva!', 'success');
+    loadOverview(true);
+  });
+
+  // Poll actions
+  document.getElementById('btn-add-poll-option').addEventListener('click', () => addPollOptionRow(''));
+
+  document.getElementById('poll-create-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pergunta = document.getElementById('poll-new-question').value.trim();
+    const opcoes = Array.from(document.querySelectorAll('.poll-opt-input'))
+      .map((el) => el.value.trim())
+      .filter(Boolean);
+
+    if (!pergunta || opcoes.length < 2) {
+      toast('Informe a pergunta e pelo menos 2 opções.', 'error');
+      return;
+    }
+
+    const { res, data } = await api('/api/admin/enquete', {
+      method: 'POST',
+      body: JSON.stringify({ ativa: true, pergunta, opcoes }),
+    });
+    if (!res.ok || !data.ok) {
+      toast(data.error || 'Erro ao publicar enquete.', 'error');
+      return;
+    }
+    e.target.reset();
+    resetPollOptionBuilder(['', '']);
+    toast('Nova enquete publicada no site!', 'success');
+    loadOverview(true);
+  });
+
+  document.getElementById('btn-poll-toggle').addEventListener('click', async () => {
+    const { res, data } = await api('/api/admin/enquete/toggle', { method: 'POST' });
+    if (res.ok) {
+      toast(data.ativa ? 'Enquete reativada!' : 'Enquete pausada.', 'success');
+      loadOverview(true);
+    }
+  });
+
+  document.getElementById('btn-poll-reset').addEventListener('click', () => {
+    askConfirm('Zerar votos da enquete', 'Todos os votos da enquete atual serão zerados e os visitantes poderão votar novamente. Continuar?', async () => {
+      const { res } = await api('/api/admin/enquete/reset', { method: 'POST' });
+      if (res.ok) {
+        toast('Votos zerados.', 'success');
+        loadOverview(true);
+      }
+    });
+  });
+
+  // Site Config
+  document.getElementById('cfg-manifesto-pdf-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      const { res, data } = await api('/api/admin/upload', {
+        method: 'POST',
+        body: JSON.stringify({ dataUrl }),
+      });
+      if (res.ok && data.url) {
+        document.getElementById('cfg-manifesto-pdf').value = data.url;
+        toast('PDF enviado! Clique em Salvar alterações para aplicar.', 'success');
+      } else {
+        toast(data.error || 'Erro no upload do PDF.', 'error');
+      }
+    } catch {
+      toast('Falha ao ler PDF.', 'error');
+    }
+  });
+
+  document.getElementById('site-config-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ticker = document
+      .getElementById('cfg-ticker')
+      .value.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const payload = {
+      hero: {
+        eyebrow: document.getElementById('cfg-hero-eyebrow').value.trim(),
+        titulo: document.getElementById('cfg-hero-titulo').value.trim(),
+        subtitulo: document.getElementById('cfg-hero-subtitulo').value.trim(),
+      },
+      ticker,
+      manifesto: {
+        subtitulo: document.getElementById('cfg-manifesto-sub').value.trim(),
+        paragrafo1: document.getElementById('cfg-manifesto-p1').value.trim(),
+        paragrafo2: document.getElementById('cfg-manifesto-p2').value.trim(),
+        citacao: document.getElementById('cfg-manifesto-quote').value.trim(),
+        pdfUrl: document.getElementById('cfg-manifesto-pdf').value.trim(),
+      },
+      apoio: {
+        chavePix: document.getElementById('cfg-pix-chave').value.trim(),
+        recebedor: document.getElementById('cfg-pix-recebedor').value.trim(),
+        descricao: document.getElementById('cfg-pix-desc').value.trim(),
+      },
+      alistamento: {
+        aberto: document.getElementById('cfg-alistamento-aberto').checked,
+        titulo: document.getElementById('cfg-alistamento-titulo').value.trim(),
+        subtitulo: document.getElementById('cfg-alistamento-sub').value.trim(),
+      },
+      redes: {
+        telegramUrl: document.getElementById('cfg-telegram-url').value.trim(),
+        instagramUrl: document.getElementById('cfg-instagram-url').value.trim(),
+      },
+    };
+
+    const { res, data } = await api('/api/admin/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok || !data.ok) {
+      toast(data.error || 'Erro ao salvar configurações.', 'error');
+      return;
+    }
+    toast('Configurações do site salvas e aplicadas!', 'success');
+    loadOverview(true);
+  });
+
+  // Password Change
+  document.getElementById('password-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const currentPassword = document.getElementById('pass-current').value;
+    const newPassword = document.getElementById('pass-new').value;
+    const confirm = document.getElementById('pass-confirm').value;
+
+    if (newPassword !== confirm) {
+      toast('A confirmação de senha não confere.', 'error');
+      return;
+    }
+
+    const { res, data } = await api('/api/admin/password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    if (!res.ok || !data.ok) {
+      toast(data.error || 'Não foi possível alterar a senha.', 'error');
+      return;
+    }
+    e.target.reset();
+    toast('Senha alterada com sucesso!', 'success');
+  });
+
+  // Modal close handlers
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+  });
+  document.querySelectorAll('.modal-overlay').forEach((overlay) => {
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeModal(overlay.id);
+    });
+  });
+  document.getElementById('confirm-modal-ok').addEventListener('click', async () => {
+    const fn = confirmCallback;
+    confirmCallback = null;
+    closeModal('confirm-modal');
+    if (typeof fn === 'function') await fn();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      ['alistamento-modal', 'noticia-modal', 'confirm-modal'].forEach(closeModal);
+    }
+  });
+
+  // --- Boot ---
+  resetPollOptionBuilder(['', '']);
+  (async () => {
+    const { res, data } = await api('/api/admin/session');
+    if (res.ok && data.authenticated) {
+      showShell();
+      await loadOverview(true);
+    } else {
+      showLogin();
+    }
+  })();
+})();
