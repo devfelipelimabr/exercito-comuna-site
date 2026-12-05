@@ -86,14 +86,22 @@
     return { res, data };
   }
 
+  function syncBodyLock() {
+    const drawerOpen = sidebar && sidebar.classList.contains('is-open');
+    const modalOpen = Array.from(document.querySelectorAll('.modal-overlay')).some((m) => !m.hidden);
+    document.body.classList.toggle('no-scroll', drawerOpen || modalOpen);
+  }
+
   function openModal(id) {
     const el = document.getElementById(id);
     if (el) el.hidden = false;
+    syncBodyLock();
   }
 
   function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.hidden = true;
+    syncBodyLock();
   }
 
   function askConfirm(title, message, onConfirm) {
@@ -121,6 +129,7 @@
   function showLogin() {
     loginScreen.hidden = false;
     adminShell.hidden = true;
+    setSidebarOpen(false);
   }
 
   function showShell() {
@@ -129,8 +138,12 @@
   }
 
   function setSidebarOpen(open) {
+    if (!sidebar || !sidebarBackdrop) return;
     sidebar.classList.toggle('is-open', open);
     sidebarBackdrop.hidden = !open;
+    const menuBtn = document.getElementById('mobile-menu-btn');
+    if (menuBtn) menuBtn.setAttribute('aria-expanded', String(open));
+    syncBodyLock();
   }
 
   function switchTab(tab) {
@@ -138,13 +151,18 @@
     state.activeTab = tab;
     document.getElementById('topbar-title').textContent = TAB_TITLES[tab];
 
-    document.querySelectorAll('.nav-item[data-tab]').forEach((btn) => {
+    document.querySelectorAll('.nav-item[data-tab], .bottom-nav-btn[data-tab]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.tab === tab);
     });
+    const moreBtn = document.getElementById('bottom-more-btn');
+    if (moreBtn) {
+      moreBtn.classList.toggle('is-active', tab === 'conteudo' || tab === 'sistema');
+    }
     document.querySelectorAll('[data-panel]').forEach((panel) => {
       panel.hidden = panel.dataset.panel !== tab;
     });
     setSidebarOpen(false);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
   // --- Data Loading ---
@@ -316,13 +334,13 @@
           <tr>
             <td>
               <div><strong>${esc(a.email)}</strong></div>
-              <div class="mono" style="color:var(--marca-taupe)">
+              <div class="mono" style="color:var(--marca-taupe);margin-top:0.2rem">
                 ${esc(a.whatsapp)}
-                ${waHref ? ` · <a href="${waHref}" target="_blank" rel="noopener noreferrer" style="color:var(--marca-ouro)">WhatsApp ↗</a>` : ''}
+                ${waHref ? `<a class="wa-pill" href="${waHref}" target="_blank" rel="noopener noreferrer">WhatsApp ↗</a>` : ''}
               </div>
             </td>
             <td>
-              <select class="select" data-inline-status="${esc(a.id)}" style="min-width:130px;padding:0.35rem 0.5rem;font-size:0.86rem">
+              <select class="select" data-inline-status="${esc(a.id)}" aria-label="Status de ${esc(a.email)}">
                 <option value="novo" ${a.status === 'novo' ? 'selected' : ''}>Novo</option>
                 <option value="contatado" ${a.status === 'contatado' ? 'selected' : ''}>Contatado</option>
                 <option value="nucleo" ${a.status === 'nucleo' ? 'selected' : ''}>Em núcleo</option>
@@ -333,8 +351,8 @@
               <div>${a.nucleo ? esc(a.nucleo) : '<span style="color:var(--marca-taupe)">Sem núcleo</span>'}</div>
               ${a.notas ? `<div class="field-hint">${esc(a.notas)}</div>` : ''}
             </td>
-            <td class="mono">${formatDateTime(a.criadoEm)}</td>
-            <td>
+            <td class="mono" style="color:var(--marca-taupe)">${formatDateTime(a.criadoEm)}</td>
+            <td class="cell-actions">
               <div class="toolbar-group">
                 <button class="btn btn-ghost btn-sm" type="button" data-edit-alistamento="${esc(a.id)}">Editar</button>
                 <button class="btn btn-danger btn-sm" type="button" data-del-alistamento="${esc(a.id)}">Excluir</button>
@@ -450,7 +468,7 @@
               <p style="margin:0.35rem 0 0;color:var(--marca-areia);font-size:0.93rem">${esc(n.resumo)}</p>
               ${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer" class="field-hint" style="color:var(--marca-ouro)">${esc(n.link)} ↗</a>` : ''}
             </div>
-            <div class="toolbar-group">
+            <div class="news-card-actions">
               <button class="btn btn-ghost btn-sm" type="button" data-toggle-news="${esc(n.id)}">${isDraft ? 'Publicar' : 'Ocultar'}</button>
               <button class="btn btn-ghost btn-sm" type="button" data-edit-news="${esc(n.id)}">Editar</button>
               <button class="btn btn-danger btn-sm" type="button" data-del-news="${esc(n.id)}">Excluir</button>
@@ -632,11 +650,21 @@
   document.getElementById('mobile-menu-btn').addEventListener('click', () => {
     setSidebarOpen(!sidebar.classList.contains('is-open'));
   });
+  const sidebarCloseBtn = document.getElementById('sidebar-close-btn');
+  if (sidebarCloseBtn) {
+    sidebarCloseBtn.addEventListener('click', () => setSidebarOpen(false));
+  }
   sidebarBackdrop.addEventListener('click', () => setSidebarOpen(false));
 
-  document.querySelectorAll('.nav-item[data-tab]').forEach((btn) => {
+  document.querySelectorAll('.nav-item[data-tab], .bottom-nav-btn[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
+  const bottomMoreBtn = document.getElementById('bottom-more-btn');
+  if (bottomMoreBtn) {
+    bottomMoreBtn.addEventListener('click', () => {
+      setSidebarOpen(!sidebar.classList.contains('is-open'));
+    });
+  }
   document.querySelectorAll('[data-go-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.goTab));
   });
@@ -946,6 +974,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       ['alistamento-modal', 'noticia-modal', 'confirm-modal'].forEach(closeModal);
+      setSidebarOpen(false);
     }
   });
 

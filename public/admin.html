@@ -60,6 +60,7 @@
           </svg>
           <span>COMUNA · ADMIN</span>
         </a>
+        <button id="sidebar-close-btn" class="sidebar-close-btn" type="button" aria-label="Fechar menu">✕</button>
       </div>
 
       <nav class="sidebar-nav" aria-label="Seções administrativas">
@@ -125,15 +126,20 @@
     <div class="workspace">
       <header class="topbar">
         <div class="topbar-left">
-          <button id="mobile-menu-btn" class="mobile-menu-btn" type="button" aria-label="Abrir navegação">☰</button>
-          <div>
+          <button id="mobile-menu-btn" class="mobile-menu-btn" type="button" aria-label="Abrir navegação" aria-expanded="false">☰</button>
+          <div style="min-width:0">
             <div class="topbar-eyebrow">Exército Comuna</div>
             <h1 id="topbar-title" class="topbar-title">Visão Geral</h1>
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="btn-refresh" class="btn btn-ghost btn-sm" type="button">↻ Atualizar</button>
-          <button id="btn-quick-news" class="btn btn-gold btn-sm" type="button">+ Nova notícia</button>
+          <button id="btn-refresh" class="btn btn-ghost btn-sm btn-icon-sm" type="button" aria-label="Atualizar dados" title="Atualizar">
+            <span aria-hidden="true">↻</span>
+            <span class="hide-sm">Atualizar</span>
+          </button>
+          <button id="btn-quick-news" class="btn btn-gold btn-sm" type="button">
+            <span>+ <span class="hide-sm">Nova </span>Notícia</span>
+          </button>
         </div>
       </header>
 
@@ -196,7 +202,7 @@
                 <h2 class="card-title">Base de alistamentos</h2>
                 <p class="card-subtitle">Organize contatos por status, núcleo e anotações</p>
               </div>
-              <div class="toolbar-group">
+              <div class="alistamentos-actions">
                 <button id="btn-add-alistamento" class="btn btn-gold btn-sm" type="button">+ Adicionar contato</button>
                 <button id="btn-copy-emails" class="btn btn-ghost btn-sm" type="button">Copiar e-mails</button>
                 <button id="btn-export-csv" class="btn btn-ghost btn-sm" type="button">Exportar CSV</button>
@@ -204,9 +210,9 @@
             </div>
 
             <div class="toolbar">
-              <div class="toolbar-group" style="flex:1">
-                <input id="filter-alistamento-search" class="input" type="search" placeholder="Buscar por e-mail, WhatsApp, núcleo ou nota..." style="max-width:360px">
-                <select id="filter-alistamento-status" class="select" style="max-width:190px">
+              <div class="filter-controls">
+                <input id="filter-alistamento-search" class="input" type="search" placeholder="Buscar por e-mail, WhatsApp, núcleo ou nota...">
+                <select id="filter-alistamento-status" class="select">
                   <option value="todos">Todos os status</option>
                   <option value="novo">Novo</option>
                   <option value="contatado">Contatado</option>
@@ -393,13 +399,16 @@
                 <div class="card-head">
                   <h2 class="card-title">Alistamento &amp; Redes Sociais</h2>
                 </div>
-                <div class="switch-row">
+                <label class="switch-row" for="cfg-alistamento-aberto">
                   <div>
                     <strong>Formulário de alistamento aberto</strong>
                     <div class="field-hint">Desmarque para pausar novos cadastros no site</div>
                   </div>
-                  <input id="cfg-alistamento-aberto" class="switch-input" type="checkbox">
-                </div>
+                  <span class="switch-control">
+                    <input id="cfg-alistamento-aberto" class="switch-input" type="checkbox">
+                    <span class="switch-track" aria-hidden="true"></span>
+                  </span>
+                </label>
                 <div class="field">
                   <label for="cfg-alistamento-titulo">Título da seção de alistamento</label>
                   <input id="cfg-alistamento-titulo" class="input" type="text">
@@ -421,7 +430,7 @@
               </article>
             </div>
 
-            <div style="display:flex;justify-content:flex-end">
+            <div class="save-bar-sticky">
               <button class="btn btn-gold" type="submit">Salvar todas as configurações do site</button>
             </div>
           </form>
@@ -476,6 +485,30 @@
         </section>
       </main>
     </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Navegação rápida mobile">
+      <button class="bottom-nav-btn is-active" type="button" data-tab="overview">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+        <span>Geral</span>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-tab="alistamentos">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Alistados</span>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-tab="noticias">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
+        <span>Notícias</span>
+      </button>
+      <button class="bottom-nav-btn" type="button" data-tab="enquete">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+        <span>Enquete</span>
+      </button>
+      <button id="bottom-more-btn" class="bottom-nav-btn" type="button" aria-label="Abrir mais opções">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+        <span>Mais</span>
+      </button>
+    </nav>
   </div>
 
   <!-- Modal: Add / Edit Alistamento -->
@@ -562,7 +595,7 @@
           <label for="nm-imagem">Imagem (URL, upload ou ilustração do movimento)</label>
           <input id="nm-imagem" class="input" type="text" placeholder="/assets/news-fallback-1.png ou https://...">
           <div class="toolbar-group" style="margin-top:0.4rem">
-            <input id="nm-imagem-file" class="input" type="file" accept="image/png,image/jpeg,image/webp" style="max-width:280px">
+            <input id="nm-imagem-file" class="input" type="file" accept="image/png,image/jpeg,image/webp">
           </div>
           <div class="preset-thumbs" style="margin-top:0.5rem">
             <button type="button" class="preset-thumb-btn" data-preset-img="/assets/news-fallback-1.png" title="Ilustração 1"><img src="/assets/news-fallback-1.png" alt="Ilustração 1"></button>
