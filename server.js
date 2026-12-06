@@ -39,6 +39,9 @@ const MIME_TYPES = {
 
 function createDefaultSiteConfig() {
   return {
+    identidade: {
+      logoUrl: '/assets/emblema.jpg',
+    },
     hero: {
       eyebrow: 'Movimento anti-neoliberal',
       titulo: 'Quem produz a riqueza merece decidir o seu destino.',
@@ -1263,6 +1266,10 @@ async function handleApi(req, res, url) {
             .map((t) => String(t || '').trim().toUpperCase())
             .filter(Boolean)
             .slice(0, 12);
+        }
+        if (next.identidade && typeof next.identidade.logoUrl === 'string') {
+          next.identidade.logoUrl =
+            sanitizeSafeUrl(next.identidade.logoUrl) || '/assets/emblema.jpg';
         }
         if (next.manifesto && typeof next.manifesto.pdfUrl === 'string') {
           next.manifesto.pdfUrl =

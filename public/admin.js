@@ -744,6 +744,13 @@
   function populateSiteConfigForm() {
     const c = state.siteConfig;
     if (!c) return;
+    const logoUrl = c.identidade?.logoUrl || '/assets/emblema.jpg';
+    const logoInput = document.getElementById('cfg-logo-url');
+    const logoPreview = document.getElementById('cfg-logo-preview');
+    const loginEmblem = document.querySelector('.login-brand img');
+    if (logoInput) logoInput.value = logoUrl;
+    if (logoPreview) logoPreview.src = logoUrl;
+    if (loginEmblem) loginEmblem.src = logoUrl;
     document.getElementById('cfg-hero-eyebrow').value = c.hero?.eyebrow || '';
     document.getElementById('cfg-hero-titulo').value = c.hero?.titulo || '';
     document.getElementById('cfg-hero-subtitulo').value = c.hero?.subtitulo || '';
@@ -972,6 +979,61 @@
     });
   });
 
+  // Site Config — Logo do projeto
+  const cfgLogoUrl = document.getElementById('cfg-logo-url');
+  const cfgLogoPreview = document.getElementById('cfg-logo-preview');
+  const cfgLogoFile = document.getElementById('cfg-logo-file');
+  const btnResetLogo = document.getElementById('btn-reset-logo');
+
+  function applyAdminLogoPreview(url) {
+    const finalUrl = (url || '').trim() || '/assets/emblema.jpg';
+    if (cfgLogoPreview) cfgLogoPreview.src = finalUrl;
+    const loginBrandImg = document.querySelector('.login-brand img');
+    if (loginBrandImg) loginBrandImg.src = finalUrl;
+    const favicon = document.querySelector('link[rel="icon"]');
+    if (favicon) favicon.href = finalUrl;
+  }
+
+  if (cfgLogoUrl) {
+    cfgLogoUrl.addEventListener('input', () => {
+      applyAdminLogoPreview(cfgLogoUrl.value);
+    });
+  }
+
+  if (cfgLogoFile) {
+    cfgLogoFile.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await fileToDataUrl(file);
+        const { res, data } = await api('/api/admin/upload', {
+          method: 'POST',
+          body: JSON.stringify({ dataUrl }),
+        });
+        if (res.ok && data.url) {
+          if (cfgLogoUrl) cfgLogoUrl.value = data.url;
+          applyAdminLogoPreview(data.url);
+          toast('Logo enviada! Clique em Salvar alterações para publicar.', 'success');
+        } else {
+          toast(data.error || 'Erro no upload da logo.', 'error');
+        }
+      } catch {
+        toast('Falha ao ler arquivo da logo.', 'error');
+      } finally {
+        e.target.value = '';
+      }
+    });
+  }
+
+  if (btnResetLogo) {
+    btnResetLogo.addEventListener('click', () => {
+      const def = '/assets/emblema.jpg';
+      if (cfgLogoUrl) cfgLogoUrl.value = def;
+      applyAdminLogoPreview(def);
+      toast('Logo restaurada para o padrão. Clique em Salvar alterações para aplicar.', 'info');
+    });
+  }
+
   // Site Config
   document.getElementById('cfg-manifesto-pdf-file').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
@@ -1001,7 +1063,12 @@
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const logoUrl = (document.getElementById('cfg-logo-url')?.value || '').trim() || '/assets/emblema.jpg';
+
     const payload = {
+      identidade: {
+        logoUrl,
+      },
       hero: {
         eyebrow: document.getElementById('cfg-hero-eyebrow').value.trim(),
         titulo: document.getElementById('cfg-hero-titulo').value.trim(),
@@ -1039,6 +1106,7 @@
       toast(data.error || 'Erro ao salvar configurações.', 'error');
       return;
     }
+    applyAdminLogoPreview(data.siteConfig?.identidade?.logoUrl || logoUrl);
     toast('Configurações do site salvas e aplicadas!', 'success');
     loadOverview(true);
   });
@@ -1149,6 +1217,13 @@
   resetPollOptionBuilder(['', '']);
   (async () => {
     handleOAuthQueryError();
+    api('/api/site-config')
+      .then(({ res, data }) => {
+        if (res.ok && data?.config?.identidade?.logoUrl) {
+          applyAdminLogoPreview(data.config.identidade.logoUrl);
+        }
+      })
+      .catch(() => {});
     const { res, data } = await api('/api/admin/session');
     if (res.ok) {
       state.oauth = {

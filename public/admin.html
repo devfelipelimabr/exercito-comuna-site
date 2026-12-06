@@ -324,10 +324,37 @@
             <article class="card">
               <div class="card-head">
                 <div>
+                  <h2 class="card-title">Logo do projeto</h2>
+                  <p class="card-subtitle">Exibida no destaque inicial (Hero), no favicon do navegador e na tela de login do painel</p>
+                </div>
+                <button class="btn btn-gold btn-sm" type="submit">Salvar alterações</button>
+              </div>
+              <div class="logo-preview-row">
+                <img id="cfg-logo-preview" class="logo-preview-img" src="/assets/emblema.jpg" alt="Prévia da logo do projeto">
+                <div class="form-grid" style="flex:1;min-width:220px;gap:0.75rem">
+                  <div class="field">
+                    <label for="cfg-logo-url">URL da logo</label>
+                    <input id="cfg-logo-url" class="input mono" type="text" placeholder="/assets/emblema.jpg ou https://...">
+                  </div>
+                  <div class="form-row-2">
+                    <div class="field">
+                      <label for="cfg-logo-file">Enviar imagem da logo (PNG, JPG ou WEBP até 4 MB)</label>
+                      <input id="cfg-logo-file" class="input" type="file" accept="image/png,image/jpeg,image/webp">
+                    </div>
+                    <div class="field" style="justify-content:flex-end">
+                      <button id="btn-reset-logo" class="btn btn-ghost btn-sm" type="button">Restaurar logo padrão</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div>
                   <h2 class="card-title">Hero &amp; Faixa de palavras de ordem</h2>
                   <p class="card-subtitle">Primeira dobra da página inicial</p>
                 </div>
-                <button class="btn btn-gold btn-sm" type="submit">Salvar alterações</button>
               </div>
               <div class="form-row-2">
                 <div class="field">

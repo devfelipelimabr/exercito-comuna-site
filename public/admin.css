@@ -1089,7 +1089,8 @@ select {
 
 .news-thumb {
   width: 100%;
-  aspect-ratio: 16 / 9;
+  max-width: 240px;
+  aspect-ratio: 4 / 5;
   object-fit: cover;
   border: 1px solid var(--marca-borda-forte);
   background: var(--marca-fundo);
@@ -1097,8 +1098,26 @@ select {
 
 @media (min-width: 720px) {
   .news-thumb {
-    aspect-ratio: 4 / 3;
+    max-width: 140px;
+    aspect-ratio: 4 / 5;
   }
+}
+
+.logo-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.logo-preview-img {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  background-color: var(--marca-fundo);
+  border: 1px solid var(--marca-borda-forte);
+  padding: 0.35rem;
+  flex-shrink: 0;
 }
 
 .news-card-actions {

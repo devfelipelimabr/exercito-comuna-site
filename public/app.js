@@ -498,6 +498,12 @@
 
   function applySiteConfig(cfg) {
     if (!cfg) return;
+    if (cfg.identidade && cfg.identidade.logoUrl) {
+      const emblem = document.querySelector('.hero-emblem');
+      if (emblem) emblem.setAttribute('src', cfg.identidade.logoUrl);
+      const favicon = document.querySelector('link[rel="icon"]');
+      if (favicon) favicon.setAttribute('href', cfg.identidade.logoUrl);
+    }
     if (cfg.hero) {
       const eyebrow = document.querySelector('.hero .eyebrow');
       const title = document.getElementById('hero-heading');
