@@ -626,6 +626,10 @@ section[id] {
   color: var(--marca-creme);
 }
 
+.news-title a:hover {
+  color: var(--marca-ouro);
+}
+
 .news-content {
   display: flex;
   flex-wrap: wrap;

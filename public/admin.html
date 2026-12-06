@@ -634,22 +634,22 @@
 
   <!-- Modal: Add / Edit Notícia -->
   <div id="noticia-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="noticia-modal-title">
-    <div class="modal-box">
+    <div class="modal-box is-wide">
       <div class="modal-head">
         <h2 id="noticia-modal-title" class="modal-title">Nova notícia</h2>
         <button class="btn btn-ghost btn-sm" type="button" data-close-modal="noticia-modal">✕</button>
       </div>
       <form id="noticia-modal-form" class="form-grid">
         <input id="nm-id" type="hidden">
-        <div class="field">
-          <label for="nm-titulo">Título</label>
-          <input id="nm-titulo" class="input" type="text" required placeholder="Título da publicação">
-        </div>
-        <div class="field">
-          <label for="nm-resumo">Resumo</label>
-          <textarea id="nm-resumo" class="textarea" required placeholder="Texto resumido exibido no carrossel..."></textarea>
-        </div>
+
         <div class="form-row-2">
+          <div class="field">
+            <label for="nm-tipo">Tipo de publicação</label>
+            <select id="nm-tipo" class="select">
+              <option value="autoral">Reportagem autoral (página própria)</option>
+              <option value="externa">Link externo (abre fora do site)</option>
+            </select>
+          </div>
           <div class="field">
             <label for="nm-status">Status</label>
             <select id="nm-status" class="select">
@@ -657,17 +657,85 @@
               <option value="rascunho">Rascunho (oculta)</option>
             </select>
           </div>
+        </div>
+
+        <div class="field">
+          <label for="nm-titulo">Título</label>
+          <input id="nm-titulo" class="input" type="text" required placeholder="Título da publicação">
+        </div>
+
+        <div id="nm-autoral-fields" class="form-grid">
+          <div class="field">
+            <label for="nm-subtitulo">Subtítulo / Linha-fina (opcional)</label>
+            <input id="nm-subtitulo" class="input" type="text" placeholder="Frase complementar exibida abaixo da manchete">
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="nm-categoria">Categoria / Editoria</label>
+              <input id="nm-categoria" class="input" type="text" list="nm-categoria-list" placeholder="Reportagem">
+              <datalist id="nm-categoria-list">
+                <option value="Reportagem"></option>
+                <option value="Nota Oficial"></option>
+                <option value="Mobilização"></option>
+                <option value="Análise"></option>
+                <option value="Entrevista"></option>
+              </datalist>
+            </div>
+            <div class="field">
+              <label for="nm-autor">Autor / Redação</label>
+              <input id="nm-autor" class="input" type="text" placeholder="Redação Exército Comuna">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="nm-slug">Endereço da página (slug)</label>
+            <input id="nm-slug" class="input mono" type="text" placeholder="gerado-automaticamente-do-titulo">
+            <span class="field-hint">URL final: <strong id="nm-slug-preview" class="mono">/noticias/reportagem</strong></span>
+          </div>
+        </div>
+
+        <div class="form-row-2">
           <div class="field">
             <label for="nm-data">Data de publicação</label>
             <input id="nm-data" class="input" type="date">
           </div>
+          <div id="nm-externa-fields" class="field" hidden>
+            <label for="nm-link">Link externo “Ler mais”</label>
+            <input id="nm-link" class="input" type="url" placeholder="https://...">
+          </div>
         </div>
+
         <div class="field">
-          <label for="nm-link">Link externo “Ler mais” (opcional)</label>
-          <input id="nm-link" class="input" type="url" placeholder="https://...">
+          <label for="nm-resumo">Resumo (carrossel e prévia de compartilhamento)</label>
+          <textarea id="nm-resumo" class="textarea" required placeholder="Texto resumido exibido no carrossel e nos cards..."></textarea>
         </div>
+
+        <div id="nm-editor-block" class="field">
+          <div class="md-header-row">
+            <label for="nm-conteudo">Corpo da reportagem</label>
+            <div class="md-mode-tabs" role="tablist">
+              <button type="button" id="nm-tab-write" class="btn btn-ghost btn-sm is-active" aria-selected="true">Escrever</button>
+              <button type="button" id="nm-tab-preview" class="btn btn-ghost btn-sm" aria-selected="false">Pré-visualizar</button>
+            </div>
+          </div>
+          <div id="nm-md-toolbar" class="md-toolbar" aria-label="Formatação de texto">
+            <button type="button" class="md-btn" data-md="h2" title="Subtítulo grande">H2</button>
+            <button type="button" class="md-btn" data-md="h3" title="Subtítulo menor">H3</button>
+            <button type="button" class="md-btn" data-md="bold" title="Negrito"><strong>B</strong></button>
+            <button type="button" class="md-btn" data-md="italic" title="Itálico"><em>I</em></button>
+            <button type="button" class="md-btn" data-md="quote" title="Citação">“ ”</button>
+            <button type="button" class="md-btn" data-md="list" title="Lista com marcadores">• Lista</button>
+            <button type="button" class="md-btn" data-md="link" title="Inserir link">Link</button>
+            <button type="button" class="md-btn" id="nm-btn-inline-img" title="Enviar e inserir imagem no corpo">Imagem +</button>
+            <input id="nm-inline-img-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+          </div>
+          <textarea id="nm-conteudo" class="textarea md-textarea" rows="10" placeholder="Escreva a reportagem completa aqui. Separe parágrafos com uma linha em branco. Use os botões acima para subtítulos, negrito, citações, listas, links e imagens."></textarea>
+          <div id="nm-editor-preview" class="md-preview" hidden></div>
+        </div>
+
         <div class="field">
-          <label for="nm-imagem">Imagem (URL, upload ou ilustração do movimento)</label>
+          <label for="nm-imagem">Imagem de capa 4:5 (URL, upload ou ilustração do movimento)</label>
           <input id="nm-imagem" class="input" type="text" placeholder="/assets/news-fallback-1.png ou https://...">
           <div class="toolbar-group" style="margin-top:0.4rem">
             <input id="nm-imagem-file" class="input" type="file" accept="image/png,image/jpeg,image/webp">

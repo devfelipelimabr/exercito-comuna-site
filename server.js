@@ -185,6 +185,29 @@ function ensureAdminUsers(rawUsers, legacyEmails = []) {
   });
 }
 
+function slugify(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
+
+function ensureUniqueSlug(desired, existingList, excludeId = null) {
+  const base = slugify(desired) || 'reportagem';
+  const taken = new Set(
+    (existingList || [])
+      .filter((n) => n && n.id !== excludeId && typeof n.slug === 'string' && n.slug)
+      .map((n) => n.slug)
+  );
+  if (!taken.has(base)) return base;
+  let i = 2;
+  while (taken.has(`${base}-${i}`)) i += 1;
+  return `${base}-${i}`;
+}
+
 function loadStore() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -201,6 +224,37 @@ function loadStore() {
     const parsed = JSON.parse(raw);
     const defaults = createDefaultStore();
 
+    const normalizedNoticias = [];
+    if (Array.isArray(parsed.noticias)) {
+      for (const n of parsed.noticias) {
+        const id = n.id || crypto.randomUUID();
+        const titulo = n.titulo || '';
+        const link = n.link || '';
+        const tipo =
+          n.tipo === 'autoral' || n.tipo === 'externa'
+            ? n.tipo
+            : link
+            ? 'externa'
+            : 'autoral';
+        const slug = ensureUniqueSlug(n.slug || titulo || id, normalizedNoticias, id);
+        normalizedNoticias.push({
+          id,
+          tipo,
+          slug,
+          titulo,
+          subtitulo: typeof n.subtitulo === 'string' ? n.subtitulo : '',
+          categoria: typeof n.categoria === 'string' && n.categoria.trim() ? n.categoria.trim() : 'Reportagem',
+          autor: typeof n.autor === 'string' && n.autor.trim() ? n.autor.trim() : 'Redação Exército Comuna',
+          resumo: n.resumo || '',
+          conteudo: typeof n.conteudo === 'string' ? n.conteudo : '',
+          imagem: n.imagem || '',
+          link,
+          status: n.status || 'publicada',
+          publicadaEm: n.publicadaEm || new Date().toISOString(),
+        });
+      }
+    }
+
     const normalized = {
       sessionSecret: parsed.sessionSecret || defaults.sessionSecret,
       siteConfig: mergeDeep(defaults.siteConfig, parsed.siteConfig),
@@ -216,17 +270,7 @@ function loadStore() {
             criadoEm: a.criadoEm || new Date().toISOString(),
           }))
         : [],
-      noticias: Array.isArray(parsed.noticias)
-        ? parsed.noticias.map((n) => ({
-            id: n.id || crypto.randomUUID(),
-            titulo: n.titulo || '',
-            resumo: n.resumo || '',
-            imagem: n.imagem || '',
-            link: n.link || '',
-            status: n.status || 'publicada',
-            publicadaEm: n.publicadaEm || new Date().toISOString(),
-          }))
-        : [],
+      noticias: normalizedNoticias,
       enquete: parsed.enquete || defaults.enquete,
       enquetesHistorico: Array.isArray(parsed.enquetesHistorico) ? parsed.enquetesHistorico : [],
     };
@@ -1113,11 +1157,25 @@ async function handleApi(req, res, url) {
     // --- Admin Notícias CRUD ---
     if (pathname === '/api/admin/noticias' && req.method === 'POST') {
       try {
-        const body = await readJsonBody(req, 64 * 1024);
+        const body = await readJsonBody(req, 512 * 1024);
+        const tipo = body.tipo === 'externa' ? 'externa' : 'autoral';
         const titulo = typeof body.titulo === 'string' ? body.titulo.trim() : '';
         const resumo = typeof body.resumo === 'string' ? body.resumo.trim() : '';
+        const subtitulo = typeof body.subtitulo === 'string' ? body.subtitulo.trim() : '';
+        const categoria =
+          typeof body.categoria === 'string' && body.categoria.trim()
+            ? body.categoria.trim()
+            : 'Reportagem';
+        const autor =
+          typeof body.autor === 'string' && body.autor.trim()
+            ? body.autor.trim()
+            : 'Redação Exército Comuna';
+        const conteudo = typeof body.conteudo === 'string' ? body.conteudo.trim() : '';
         const imagem = sanitizeSafeUrl(typeof body.imagem === 'string' ? body.imagem : '');
-        const link = sanitizeSafeUrl(typeof body.link === 'string' ? body.link : '');
+        const link =
+          tipo === 'externa'
+            ? sanitizeSafeUrl(typeof body.link === 'string' ? body.link : '')
+            : '';
         const status = body.status === 'rascunho' ? 'rascunho' : 'publicada';
         const publicadaEm =
           typeof body.publicadaEm === 'string' && body.publicadaEm.trim()
@@ -1127,11 +1185,28 @@ async function handleApi(req, res, url) {
         if (!titulo || !resumo) {
           return sendJson(res, 400, { ok: false, error: 'Título e resumo são obrigatórios.' });
         }
+        if (tipo === 'externa' && !link) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'Informe um link externo válido (https://...) para notícias externas.',
+          });
+        }
+
+        const slug = ensureUniqueSlug(
+          typeof body.slug === 'string' && body.slug.trim() ? body.slug : titulo,
+          store.noticias
+        );
 
         const item = {
           id: crypto.randomUUID(),
+          tipo,
+          slug,
           titulo,
+          subtitulo,
+          categoria,
+          autor,
           resumo,
+          conteudo,
           imagem,
           link,
           status,
@@ -1154,12 +1229,30 @@ async function handleApi(req, res, url) {
 
       if (req.method === 'PUT') {
         try {
-          const body = await readJsonBody(req, 64 * 1024);
+          const body = await readJsonBody(req, 512 * 1024);
           const item = store.noticias[idx];
+          if (body.tipo === 'autoral' || body.tipo === 'externa') item.tipo = body.tipo;
           if (typeof body.titulo === 'string' && body.titulo.trim()) item.titulo = body.titulo.trim();
           if (typeof body.resumo === 'string' && body.resumo.trim()) item.resumo = body.resumo.trim();
+          if (typeof body.subtitulo === 'string') item.subtitulo = body.subtitulo.trim();
+          if (typeof body.categoria === 'string') {
+            item.categoria = body.categoria.trim() || 'Reportagem';
+          }
+          if (typeof body.autor === 'string') {
+            item.autor = body.autor.trim() || 'Redação Exército Comuna';
+          }
+          if (typeof body.conteudo === 'string') item.conteudo = body.conteudo.trim();
           if (typeof body.imagem === 'string') item.imagem = sanitizeSafeUrl(body.imagem);
-          if (typeof body.link === 'string') item.link = sanitizeSafeUrl(body.link);
+          if (typeof body.link === 'string') {
+            item.link = item.tipo === 'externa' ? sanitizeSafeUrl(body.link) : '';
+          } else if (item.tipo === 'autoral') {
+            item.link = '';
+          }
+          if (typeof body.slug === 'string' && body.slug.trim()) {
+            item.slug = ensureUniqueSlug(body.slug, store.noticias, item.id);
+          } else if (!item.slug) {
+            item.slug = ensureUniqueSlug(item.titulo || item.id, store.noticias, item.id);
+          }
           if (body.status === 'rascunho' || body.status === 'publicada') item.status = body.status;
           if (typeof body.publicadaEm === 'string' && body.publicadaEm.trim()) {
             const d = new Date(body.publicadaEm);
@@ -1297,6 +1390,468 @@ async function handleApi(req, res, url) {
   return sendJson(res, 404, { ok: false, error: 'Rota não encontrada.' });
 }
 
+// --- SSR: Páginas de Reportagens (/noticias e /noticias/:slug) ---
+const FALLBACK_NEWS_IMAGES = [
+  '/assets/news-fallback-1.png',
+  '/assets/news-fallback-2.png',
+  '/assets/news-fallback-3.png',
+];
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getPublicOrigin(req) {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'exercitocomuna.discloud.dev')
+    .split(',')[0]
+    .trim();
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const proto =
+    forwardedProto ||
+    (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
+  return `${proto}://${host}`;
+}
+
+function toAbsoluteUrl(origin, maybeRelative) {
+  const val = String(maybeRelative || '').trim();
+  if (!val) return `${origin}/assets/emblema.jpg`;
+  if (/^https?:\/\//i.test(val)) return val;
+  return `${origin}${val.startsWith('/') ? val : `/${val}`}`;
+}
+
+function formatDatePtBr(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('pt-BR', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    }).format(d);
+  } catch {
+    return '';
+  }
+}
+
+function formatInlineMarkdown(escapedLine) {
+  let out = escapedLine;
+  // Links [label](url)
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, rawUrl) => {
+    const safe = sanitizeSafeUrl(rawUrl.replace(/&amp;/g, '&'));
+    if (!safe) return label;
+    const isExternal = /^https?:\/\//i.test(safe);
+    return `<a href="${escapeHtml(safe)}"${isExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`;
+  });
+  // Bold **text**
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  // Italic *text*
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  return out;
+}
+
+function renderMarkdownLite(rawText) {
+  const text = String(rawText || '').replace(/\r\n?/g, '\n').trim();
+  if (!text) return '';
+
+  const lines = text.split('\n');
+  const html = [];
+  let inList = false;
+  let paragraphLines = [];
+
+  function flushParagraph() {
+    if (!paragraphLines.length) return;
+    const content = paragraphLines.map((l) => formatInlineMarkdown(escapeHtml(l))).join('<br>');
+    html.push(`<p>${content}</p>`);
+    paragraphLines = [];
+  }
+
+  function closeList() {
+    if (inList) {
+      html.push('</ul>');
+      inList = false;
+    }
+  }
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushParagraph();
+      closeList();
+      continue;
+    }
+
+    // Standalone image ![alt](url)
+    const imgMatch = line.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (imgMatch) {
+      flushParagraph();
+      closeList();
+      const alt = imgMatch[1].trim();
+      const safeSrc = sanitizeSafeUrl(imgMatch[2].trim());
+      if (safeSrc) {
+        html.push(
+          `<figure class="article-inline-figure"><img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(alt || 'Imagem da reportagem')}" loading="lazy">${alt ? `<figcaption>${escapeHtml(alt)}</figcaption>` : ''}</figure>`
+        );
+      }
+      continue;
+    }
+
+    if (line.startsWith('### ')) {
+      flushParagraph();
+      closeList();
+      html.push(`<h3>${formatInlineMarkdown(escapeHtml(line.slice(4).trim()))}</h3>`);
+      continue;
+    }
+
+    if (line.startsWith('## ')) {
+      flushParagraph();
+      closeList();
+      html.push(`<h2>${formatInlineMarkdown(escapeHtml(line.slice(3).trim()))}</h2>`);
+      continue;
+    }
+
+    if (line.startsWith('> ')) {
+      flushParagraph();
+      closeList();
+      html.push(`<blockquote><p>${formatInlineMarkdown(escapeHtml(line.slice(2).trim()))}</p></blockquote>`);
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(line)) {
+      flushParagraph();
+      if (!inList) {
+        html.push('<ul>');
+        inList = true;
+      }
+      html.push(`<li>${formatInlineMarkdown(escapeHtml(line.replace(/^[-*]\s+/, '').trim()))}</li>`);
+      continue;
+    }
+
+    closeList();
+    paragraphLines.push(line);
+  }
+
+  flushParagraph();
+  closeList();
+  return html.join('\n');
+}
+
+function renderSiteHeaderHtml() {
+  const redes = store.siteConfig.redes || {};
+  const tg = sanitizeSafeUrl(redes.telegramUrl) || 'https://t.me/exercitocomuna';
+  const ig = sanitizeSafeUrl(redes.instagramUrl) || 'https://www.instagram.com/exercitocomuna/';
+  return `
+    <header class="site-header" id="topo">
+      <div class="container header-inner">
+        <a href="/" class="brand">EXÉRCITO COMUNA</a>
+        <nav class="nav-desktop" aria-label="Navegação principal">
+          <a href="/#manifesto" class="nav-link">Manifesto</a>
+          <a href="/noticias" class="nav-link" aria-current="page">Notícias</a>
+          <a href="/#enquete" class="nav-link">Enquete</a>
+          <a href="/#apoiar" class="nav-link">Apoiar</a>
+          <a href="${escapeHtml(tg)}" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="Telegram do Exército Comuna">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+          </a>
+          <a href="${escapeHtml(ig)}" target="_blank" rel="noopener noreferrer" class="icon-link" aria-label="Instagram do Exército Comuna">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/></svg>
+          </a>
+          <a href="/#alistar" class="btn-header">ALISTAR-SE</a>
+        </nav>
+        <button id="menu-toggle" class="menu-toggle" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="mobile-menu">
+          <svg class="icon-menu" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+          <svg class="icon-close" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="mobile-menu" class="mobile-menu" hidden>
+        <div class="container mobile-menu-inner">
+          <a href="/#manifesto" class="mobile-nav-link">Manifesto</a>
+          <a href="/noticias" class="mobile-nav-link">Notícias</a>
+          <a href="/#enquete" class="mobile-nav-link">Enquete</a>
+          <a href="/#apoiar" class="mobile-nav-link">Apoiar</a>
+          <div class="mobile-socials">
+            <a href="${escapeHtml(tg)}" target="_blank" rel="noopener noreferrer" class="mobile-social-link">Telegram</a>
+            <a href="${escapeHtml(ig)}" target="_blank" rel="noopener noreferrer" class="mobile-social-link">Instagram</a>
+          </div>
+          <a href="/#alistar" class="btn-primary mobile-cta">ALISTAR-SE</a>
+        </div>
+      </div>
+    </header>
+  `;
+}
+
+function renderSiteFooterHtml() {
+  const redes = store.siteConfig.redes || {};
+  const tg = sanitizeSafeUrl(redes.telegramUrl) || 'https://t.me/exercitocomuna';
+  const ig = sanitizeSafeUrl(redes.instagramUrl) || 'https://www.instagram.com/exercitocomuna/';
+  return `
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <p class="footer-brand">EXÉRCITO COMUNA</p>
+          <p class="footer-sub">Movimento autônomo dos trabalhadores de plataformas digitais.</p>
+        </div>
+        <div class="footer-right">
+          <a href="${escapeHtml(tg)}" target="_blank" rel="noopener noreferrer">Telegram: @exercitocomuna</a>
+          <a href="${escapeHtml(ig)}" target="_blank" rel="noopener noreferrer">Instagram: @exercitocomuna</a>
+          <p class="footer-copy">© 2026 Exército Comuna — Todos os direitos reservados aos trabalhadores.</p>
+        </div>
+      </div>
+    </footer>
+  `;
+}
+
+function renderHtmlShell({ title, description, canonicalUrl, ogImage, ogType = 'website', bodyHtml }) {
+  const logoUrl = store.siteConfig?.identidade?.logoUrl || '/assets/emblema.jpg';
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(title)}</title>
+  <meta name="description" content="${escapeHtml(description)}">
+  <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+  <link rel="icon" type="image/png" href="${escapeHtml(logoUrl)}">
+  <meta property="og:site_name" content="Exército Comuna">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:type" content="${escapeHtml(ogType)}">
+  <meta property="og:title" content="${escapeHtml(title)}">
+  <meta property="og:description" content="${escapeHtml(description)}">
+  <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+  <meta property="og:image" content="${escapeHtml(ogImage)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${escapeHtml(title)}">
+  <meta name="twitter:description" content="${escapeHtml(description)}">
+  <meta name="twitter:image" content="${escapeHtml(ogImage)}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/article.css">
+</head>
+<body>
+  <a class="skip-link" href="#conteudo-principal">Ir para o conteúdo principal</a>
+  ${renderSiteHeaderHtml()}
+  <main id="conteudo-principal" class="article-main">
+    ${bodyHtml}
+  </main>
+  ${renderSiteFooterHtml()}
+  <script src="/article.js" defer></script>
+</body>
+</html>`;
+}
+
+function renderArticlePageHtml(req, item, isDraftPreview = false) {
+  const origin = getPublicOrigin(req);
+  const canonicalUrl = `${origin}/noticias/${encodeURIComponent(item.slug)}`;
+  const coverSrc = item.imagem && item.imagem.trim() ? item.imagem.trim() : FALLBACK_NEWS_IMAGES[0];
+  const ogImage = toAbsoluteUrl(origin, coverSrc);
+  const description = item.subtitulo || item.resumo || 'Reportagem autoral do Exército Comuna.';
+  const dateLabel = formatDatePtBr(item.publicadaEm);
+  const bodySource = item.conteudo && item.conteudo.trim() ? item.conteudo : item.resumo;
+  const articleBodyHtml = renderMarkdownLite(bodySource);
+
+  const shareText = `${item.titulo} — Exército Comuna`;
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${shareText}\n${canonicalUrl}`)}`;
+  const telegramHref = `https://t.me/share/url?url=${encodeURIComponent(canonicalUrl)}&text=${encodeURIComponent(shareText)}`;
+
+  const bodyHtml = `
+    <article class="article-shell">
+      <nav class="article-breadcrumb" aria-label="Navegação estrutural">
+        <a href="/noticias">← Todas as notícias</a>
+        <span aria-hidden="true">/</span>
+        <a href="/">Página inicial</a>
+      </nav>
+
+      ${isDraftPreview ? '<div class="draft-banner" role="status">Rascunho — pré-visualização visível apenas para administradores autenticados.</div>' : ''}
+
+      <header class="article-header">
+        <div class="article-kicker-row">
+          <span class="article-badge">${escapeHtml(item.categoria || 'Reportagem')}</span>
+          ${dateLabel ? `<time class="article-date" datetime="${escapeHtml(item.publicadaEm || '')}">${escapeHtml(dateLabel)}</time>` : ''}
+        </div>
+        <h1 class="article-headline">${escapeHtml(item.titulo)}</h1>
+        ${item.subtitulo ? `<p class="article-subtitle">${escapeHtml(item.subtitulo)}</p>` : ''}
+        <div class="article-meta">
+          <span>Por <span class="article-author">${escapeHtml(item.autor || 'Redação Exército Comuna')}</span></span>
+        </div>
+      </header>
+
+      <div class="linha-tracejada" aria-hidden="true"></div>
+
+      <figure class="article-cover">
+        <img src="${escapeHtml(coverSrc)}" alt="${escapeHtml(item.titulo)}">
+      </figure>
+
+      <div class="article-body">
+        ${articleBodyHtml}
+      </div>
+
+      <section class="article-share" aria-label="Compartilhar reportagem">
+        <p class="article-share-title">Compartilhar esta reportagem</p>
+        <div class="article-share-actions">
+          <a class="share-btn is-primary" href="${escapeHtml(whatsappHref)}" target="_blank" rel="noopener noreferrer">WhatsApp ↗</a>
+          <a class="share-btn" href="${escapeHtml(telegramHref)}" target="_blank" rel="noopener noreferrer">Telegram ↗</a>
+          <button type="button" id="btn-copy-article-link" class="share-btn" data-url="${escapeHtml(canonicalUrl)}">Copiar link</button>
+        </div>
+        <p id="share-feedback" class="share-feedback" role="status" aria-live="polite"></p>
+      </section>
+    </article>
+  `;
+
+  return renderHtmlShell({
+    title: `${item.titulo} — Exército Comuna`,
+    description,
+    canonicalUrl,
+    ogImage,
+    ogType: 'article',
+    bodyHtml,
+  });
+}
+
+function renderNoticiasArchiveHtml(req, items) {
+  const origin = getPublicOrigin(req);
+  const canonicalUrl = `${origin}/noticias`;
+  const logoUrl = store.siteConfig?.identidade?.logoUrl || '/assets/emblema.jpg';
+  const ogImage = toAbsoluteUrl(origin, logoUrl);
+
+  const categories = Array.from(
+    new Set(
+      items
+        .map((n) => (n.tipo === 'externa' ? 'Link externo' : n.categoria || 'Reportagem'))
+        .filter(Boolean)
+    )
+  );
+
+  const filterBar =
+    categories.length > 1
+      ? `
+        <div class="archive-filters" role="group" aria-label="Filtrar por editoria">
+          <button type="button" class="archive-filter-btn is-active" data-archive-filter="todas">Todas (${items.length})</button>
+          ${categories
+            .map(
+              (cat) =>
+                `<button type="button" class="archive-filter-btn" data-archive-filter="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`
+            )
+            .join('')}
+        </div>
+      `
+      : '';
+
+  const cardsHtml = items.length
+    ? `
+      <div class="archive-grid">
+        ${items
+          .map((item, idx) => {
+            const isAutoral = item.tipo !== 'externa';
+            const href = isAutoral
+              ? `/noticias/${encodeURIComponent(item.slug)}`
+              : sanitizeSafeUrl(item.link) || '#';
+            const externalAttrs = isAutoral ? '' : ' target="_blank" rel="noopener noreferrer"';
+            const badge = isAutoral ? item.categoria || 'Reportagem' : 'Link externo';
+            const imgSrc =
+              item.imagem && item.imagem.trim()
+                ? item.imagem.trim()
+                : FALLBACK_NEWS_IMAGES[idx % FALLBACK_NEWS_IMAGES.length];
+            const dateLabel = formatDatePtBr(item.publicadaEm);
+            return `
+              <article class="archive-card" data-archive-category="${escapeHtml(badge)}">
+                <a class="archive-card-media" href="${escapeHtml(href)}"${externalAttrs}>
+                  <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.titulo)}" loading="lazy">
+                </a>
+                <div class="archive-card-body">
+                  <div class="archive-card-meta">
+                    <span class="article-badge">${escapeHtml(badge)}</span>
+                    ${dateLabel ? `<span>${escapeHtml(dateLabel)}</span>` : ''}
+                  </div>
+                  <h2 class="archive-card-title">
+                    <a href="${escapeHtml(href)}"${externalAttrs}>${escapeHtml(item.titulo)}</a>
+                  </h2>
+                  <p class="archive-card-summary">${escapeHtml(item.subtitulo || item.resumo)}</p>
+                  <div class="archive-card-footer">
+                    <a class="news-link" href="${escapeHtml(href)}"${externalAttrs}>${isAutoral ? 'Ler reportagem <span aria-hidden="true">→</span>' : 'Ler mais <span aria-hidden="true">↗</span>'}</a>
+                  </div>
+                </div>
+              </article>
+            `;
+          })
+          .join('')}
+      </div>
+    `
+    : '<div class="archive-empty">Nenhuma notícia ou reportagem publicada ainda.</div>';
+
+  const bodyHtml = `
+    <section class="container">
+      <nav class="article-breadcrumb" aria-label="Navegação estrutural">
+        <a href="/">← Voltar para a página inicial</a>
+      </nav>
+      <header class="archive-header">
+        <p class="eyebrow">IMPRENSA DO MOVIMENTO</p>
+        <h1 class="article-headline">NOTÍCIAS & REPORTAGENS</h1>
+        <p class="article-subtitle">Reportagens autorais, notas oficiais e publicações sobre a luta dos trabalhadores de plataformas digitais.</p>
+      </header>
+      ${filterBar}
+      ${cardsHtml}
+    </section>
+  `;
+
+  return renderHtmlShell({
+    title: 'Notícias & Reportagens — Exército Comuna',
+    description: 'Reportagens autorais, notas oficiais e cobertura da luta dos trabalhadores de plataformas digitais.',
+    canonicalUrl,
+    ogImage,
+    ogType: 'website',
+    bodyHtml,
+  });
+}
+
+function renderNotFoundArticleHtml(req) {
+  const origin = getPublicOrigin(req);
+  const logoUrl = store.siteConfig?.identidade?.logoUrl || '/assets/emblema.jpg';
+  const bodyHtml = `
+    <section class="article-shell">
+      <div class="not-found-box">
+        <p class="eyebrow">404</p>
+        <h1 class="article-headline">REPORTAGEM NÃO ENCONTRADA</h1>
+        <p class="article-subtitle">O endereço solicitado não existe ou a publicação ainda não está disponível.</p>
+        <div class="article-share-actions">
+          <a class="share-btn is-primary" href="/noticias">Ver todas as notícias</a>
+          <a class="share-btn" href="/">Voltar ao início</a>
+        </div>
+      </div>
+    </section>
+  `;
+  return renderHtmlShell({
+    title: 'Reportagem não encontrada — Exército Comuna',
+    description: 'A reportagem solicitada não foi encontrada.',
+    canonicalUrl: `${origin}/noticias`,
+    ogImage: toAbsoluteUrl(origin, logoUrl),
+    ogType: 'website',
+    bodyHtml,
+  });
+}
+
+function sendHtml(req, res, statusCode, html) {
+  const body = Buffer.from(html, 'utf8');
+  res.writeHead(statusCode, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': body.length,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Cache-Control': 'no-cache',
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  res.end(body);
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
@@ -1308,6 +1863,47 @@ const server = http.createServer((req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Método não permitido.');
+    return;
+  }
+
+  // SSR: Arquivo de notícias (/noticias)
+  if (url.pathname === '/noticias' || url.pathname === '/noticias/') {
+    const published = store.noticias
+      .filter((n) => n.status !== 'rascunho')
+      .sort((a, b) => new Date(b.publicadaEm || 0) - new Date(a.publicadaEm || 0));
+    sendHtml(req, res, 200, renderNoticiasArchiveHtml(req, published));
+    return;
+  }
+
+  // SSR: Página individual da reportagem autoral (/noticias/:slug)
+  if (url.pathname.startsWith('/noticias/')) {
+    const rawSlug = url.pathname.slice('/noticias/'.length).replace(/\/+$/, '');
+    let slug = '';
+    try {
+      slug = decodeURIComponent(rawSlug).trim();
+    } catch {
+      slug = '';
+    }
+    const item = store.noticias.find((n) => n.slug === slug);
+    if (!item) {
+      sendHtml(req, res, 404, renderNotFoundArticleHtml(req));
+      return;
+    }
+    if (item.tipo === 'externa') {
+      if (item.link) {
+        res.writeHead(302, { Location: item.link });
+        res.end();
+        return;
+      }
+      sendHtml(req, res, 404, renderNotFoundArticleHtml(req));
+      return;
+    }
+    const isDraft = item.status === 'rascunho';
+    if (isDraft && !getSessionUser(req)) {
+      sendHtml(req, res, 404, renderNotFoundArticleHtml(req));
+      return;
+    }
+    sendHtml(req, res, 200, renderArticlePageHtml(req, item, isDraft));
     return;
   }
 

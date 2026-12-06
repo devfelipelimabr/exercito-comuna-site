@@ -368,21 +368,35 @@
             ? item.imagem.trim()
             : FALLBACK_NEWS_IMAGES[idx % FALLBACK_NEWS_IMAGES.length];
         const dateLabel = formatDatePtBr(item.publicadaEm);
-        const footerLink =
-          item.link && item.link.trim()
-            ? `<a class="news-link" href="${escapeHtml(item.link.trim())}" target="_blank" rel="noopener noreferrer">Ler mais <span aria-hidden="true">↗</span></a>`
-            : '<span class="news-source">Publicado pelo movimento</span>';
+        const isAutoral = item.tipo !== 'externa' && Boolean(item.slug);
+        const articleHref = isAutoral
+          ? `/noticias/${encodeURIComponent(item.slug)}`
+          : item.link && item.link.trim()
+          ? item.link.trim()
+          : '';
+        const externalAttrs = isAutoral ? '' : ' target="_blank" rel="noopener noreferrer"';
+        const footerLink = isAutoral
+          ? `<a class="news-link" href="${escapeHtml(articleHref)}">Ler reportagem <span aria-hidden="true">→</span></a>`
+          : articleHref
+          ? `<a class="news-link" href="${escapeHtml(articleHref)}" target="_blank" rel="noopener noreferrer">Ler mais <span aria-hidden="true">↗</span></a>`
+          : '<span class="news-source">Publicado pelo movimento</span>';
+
+        const mediaHtml = articleHref
+          ? `<a class="news-media" href="${escapeHtml(articleHref)}"${externalAttrs}><img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.titulo)}" loading="lazy"></a>`
+          : `<div class="news-media"><img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.titulo)}" loading="lazy"></div>`;
+
+        const titleHtml = articleHref
+          ? `<a href="${escapeHtml(articleHref)}"${externalAttrs}>${escapeHtml(item.titulo)}</a>`
+          : escapeHtml(item.titulo);
 
         return `
           <div class="news-slide">
             <article class="news-card">
-              ${dateLabel ? `<p class="news-date">${escapeHtml(dateLabel)}</p>` : ''}
-              <h3 class="news-title">${escapeHtml(item.titulo)}</h3>
+              ${dateLabel ? `<p class="news-date">${escapeHtml(dateLabel)}${isAutoral && item.categoria ? ` · ${escapeHtml(item.categoria)}` : ''}</p>` : ''}
+              <h3 class="news-title">${titleHtml}</h3>
               <div class="linha-tracejada" aria-hidden="true"></div>
               <div class="news-content">
-                <div class="news-media">
-                  <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.titulo)}" loading="lazy">
-                </div>
+                ${mediaHtml}
                 <p class="news-summary">${escapeHtml(item.resumo)}</p>
               </div>
               <div class="linha-tracejada" aria-hidden="true"></div>
@@ -410,9 +424,10 @@
                 )
                 .join('')}
             </div>
+            <a class="news-link" href="/noticias">Ver todas as notícias <span aria-hidden="true">→</span></a>
           </div>
         `
-        : '';
+        : `<div class="news-controls"><a class="news-link" href="/noticias">Ver todas as notícias <span aria-hidden="true">→</span></a></div>`;
 
     noticiasContainer.innerHTML = `
       <div class="news-carousel" role="region" aria-roledescription="carousel" aria-label="Últimas notícias do movimento">

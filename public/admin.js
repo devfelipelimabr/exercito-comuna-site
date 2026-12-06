@@ -567,6 +567,130 @@
   }
 
   // --- Render: Notícias ---
+  function slugifyClient(value) {
+    return String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 80);
+  }
+
+  let nmSlugTouched = false;
+
+  function syncNewsModalTypeUI() {
+    const tipo = document.getElementById('nm-tipo').value;
+    const isAutoral = tipo !== 'externa';
+    document.getElementById('nm-autoral-fields').hidden = !isAutoral;
+    document.getElementById('nm-editor-block').hidden = !isAutoral;
+    document.getElementById('nm-externa-fields').hidden = isAutoral;
+    document.getElementById('nm-link').required = !isAutoral;
+  }
+
+  function updateSlugPreview() {
+    const raw = document.getElementById('nm-slug').value || document.getElementById('nm-titulo').value;
+    const slug = slugifyClient(raw) || 'reportagem';
+    document.getElementById('nm-slug-preview').textContent = `/noticias/${slug}`;
+  }
+
+  function renderAdminMarkdownPreview(rawText) {
+    const text = String(rawText || '').replace(/\r\n?/g, '\n').trim();
+    if (!text) return '<p style="color:var(--marca-taupe)">Nada escrito ainda.</p>';
+    const fmtInline = (s) =>
+      esc(s)
+        .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) => {
+          const clean = url.replace(/&amp;/g, '&');
+          if (!/^(\/|https?:\/\/)/i.test(clean)) return label;
+          return `<a href="${esc(clean)}" target="_blank" rel="noopener noreferrer" style="color:var(--marca-ouro);text-decoration:underline">${label}</a>`;
+        })
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+
+    const lines = text.split('\n');
+    const out = [];
+    let inList = false;
+    let para = [];
+    const flushPara = () => {
+      if (!para.length) return;
+      out.push(`<p>${para.map(fmtInline).join('<br>')}</p>`);
+      para = [];
+    };
+    const closeList = () => {
+      if (inList) {
+        out.push('</ul>');
+        inList = false;
+      }
+    };
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        flushPara();
+        closeList();
+        continue;
+      }
+      const imgMatch = line.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+      if (imgMatch && /^(\/|https?:\/\/)/i.test(imgMatch[2].trim())) {
+        flushPara();
+        closeList();
+        out.push(`<figure><img src="${esc(imgMatch[2].trim())}" alt="${esc(imgMatch[1].trim() || 'Imagem')}"></figure>`);
+        continue;
+      }
+      if (line.startsWith('### ')) {
+        flushPara();
+        closeList();
+        out.push(`<h3>${fmtInline(line.slice(4).trim())}</h3>`);
+        continue;
+      }
+      if (line.startsWith('## ')) {
+        flushPara();
+        closeList();
+        out.push(`<h2>${fmtInline(line.slice(3).trim())}</h2>`);
+        continue;
+      }
+      if (line.startsWith('> ')) {
+        flushPara();
+        closeList();
+        out.push(`<blockquote><p>${fmtInline(line.slice(2).trim())}</p></blockquote>`);
+        continue;
+      }
+      if (/^[-*]\s+/.test(line)) {
+        flushPara();
+        if (!inList) {
+          out.push('<ul>');
+          inList = true;
+        }
+        out.push(`<li>${fmtInline(line.replace(/^[-*]\s+/, '').trim())}</li>`);
+        continue;
+      }
+      closeList();
+      para.push(line);
+    }
+    flushPara();
+    closeList();
+    return out.join('\n');
+  }
+
+  function setNewsEditorMode(mode) {
+    const isPreview = mode === 'preview';
+    const tabWrite = document.getElementById('nm-tab-write');
+    const tabPreview = document.getElementById('nm-tab-preview');
+    const toolbar = document.getElementById('nm-md-toolbar');
+    const textarea = document.getElementById('nm-conteudo');
+    const preview = document.getElementById('nm-editor-preview');
+
+    tabWrite.classList.toggle('is-active', !isPreview);
+    tabWrite.setAttribute('aria-selected', !isPreview ? 'true' : 'false');
+    tabPreview.classList.toggle('is-active', isPreview);
+    tabPreview.setAttribute('aria-selected', isPreview ? 'true' : 'false');
+    toolbar.hidden = isPreview;
+    textarea.hidden = isPreview;
+    preview.hidden = !isPreview;
+    if (isPreview) {
+      preview.innerHTML = renderAdminMarkdownPreview(textarea.value);
+    }
+  }
+
   function renderNoticiasList() {
     const wrap = document.getElementById('noticias-admin-list');
     if (!state.noticias.length) {
@@ -579,19 +703,29 @@
       .map((n, idx) => {
         const img = n.imagem || `/assets/news-fallback-${(idx % 3) + 1}.png`;
         const isDraft = n.status === 'rascunho';
+        const isAutoral = n.tipo !== 'externa';
+        const pageUrl = isAutoral && n.slug ? `/noticias/${encodeURIComponent(n.slug)}` : '';
         return `
           <article class="news-admin-card">
             <img class="news-thumb" src="${esc(img)}" alt="${esc(n.titulo)}">
             <div>
               <div class="toolbar-group" style="margin-bottom:0.35rem">
                 <span class="status-pill ${isDraft ? 'is-muted' : 'is-ok'}">${isDraft ? 'Rascunho' : 'Publicada'}</span>
+                <span class="status-pill ${isAutoral ? 'is-warn' : 'is-muted'}">${isAutoral ? esc(n.categoria || 'Reportagem') : 'Link externo'}</span>
                 <span class="field-hint">${formatDateShort(n.publicadaEm)}</span>
               </div>
               <h3 style="margin:0;font-family:var(--font-display);font-weight:400;text-transform:uppercase;font-size:1.1rem">${esc(n.titulo)}</h3>
               <p style="margin:0.35rem 0 0;color:var(--marca-areia);font-size:0.93rem">${esc(n.resumo)}</p>
-              ${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer" class="field-hint" style="color:var(--marca-ouro)">${esc(n.link)} ↗</a>` : ''}
+              ${
+                pageUrl
+                  ? `<a href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer" class="field-hint mono" style="color:var(--marca-ouro)">${esc(pageUrl)} ↗</a>`
+                  : n.link
+                  ? `<a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer" class="field-hint" style="color:var(--marca-ouro)">${esc(n.link)} ↗</a>`
+                  : ''
+              }
             </div>
             <div class="news-card-actions">
+              ${pageUrl ? `<a class="btn btn-ghost btn-sm" href="${esc(pageUrl)}" target="_blank" rel="noopener noreferrer">Abrir ↗</a>` : ''}
               <button class="btn btn-ghost btn-sm" type="button" data-toggle-news="${esc(n.id)}">${isDraft ? 'Publicar' : 'Ocultar'}</button>
               <button class="btn btn-ghost btn-sm" type="button" data-edit-news="${esc(n.id)}">Editar</button>
               <button class="btn btn-danger btn-sm" type="button" data-del-news="${esc(n.id)}">Excluir</button>
@@ -643,15 +777,25 @@
   }
 
   function openNewsModal(item = null) {
-    document.getElementById('noticia-modal-title').textContent = item ? 'Editar notícia' : 'Nova notícia';
+    document.getElementById('noticia-modal-title').textContent = item ? 'Editar publicação' : 'Nova publicação';
     document.getElementById('nm-id').value = item ? item.id : '';
+    document.getElementById('nm-tipo').value = item ? item.tipo || (item.link ? 'externa' : 'autoral') : 'autoral';
     document.getElementById('nm-titulo').value = item ? item.titulo : '';
+    document.getElementById('nm-subtitulo').value = item ? item.subtitulo || '' : '';
+    document.getElementById('nm-categoria').value = item ? item.categoria || 'Reportagem' : 'Reportagem';
+    document.getElementById('nm-autor').value = item ? item.autor || 'Redação Exército Comuna' : 'Redação Exército Comuna';
+    document.getElementById('nm-slug').value = item ? item.slug || '' : '';
     document.getElementById('nm-resumo').value = item ? item.resumo : '';
+    document.getElementById('nm-conteudo').value = item ? item.conteudo || '' : '';
     document.getElementById('nm-status').value = item ? item.status || 'publicada' : 'publicada';
     document.getElementById('nm-data').value = (item?.publicadaEm || new Date().toISOString()).slice(0, 10);
     document.getElementById('nm-link').value = item ? item.link || '' : '';
     document.getElementById('nm-imagem').value = item ? item.imagem || '' : '';
     document.getElementById('nm-imagem-file').value = '';
+    nmSlugTouched = Boolean(item && item.slug);
+    syncNewsModalTypeUI();
+    updateSlugPreview();
+    setNewsEditorMode('write');
     updatePresetSelection();
     openModal('noticia-modal');
   }
@@ -871,6 +1015,76 @@
   });
 
   // News Modal
+  document.getElementById('nm-tipo').addEventListener('change', syncNewsModalTypeUI);
+
+  document.getElementById('nm-titulo').addEventListener('input', () => {
+    if (!nmSlugTouched) {
+      document.getElementById('nm-slug').value = slugifyClient(document.getElementById('nm-titulo').value);
+    }
+    updateSlugPreview();
+  });
+
+  document.getElementById('nm-slug').addEventListener('input', () => {
+    nmSlugTouched = true;
+    updateSlugPreview();
+  });
+
+  document.getElementById('nm-tab-write').addEventListener('click', () => setNewsEditorMode('write'));
+  document.getElementById('nm-tab-preview').addEventListener('click', () => setNewsEditorMode('preview'));
+
+  function insertIntoBody(before, after = '', placeholder = '') {
+    const ta = document.getElementById('nm-conteudo');
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    const selected = ta.value.slice(start, end) || placeholder;
+    const replacement = `${before}${selected}${after}`;
+    ta.setRangeText(replacement, start, end, 'select');
+    ta.focus();
+  }
+
+  document.querySelectorAll('[data-md]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.md;
+      if (action === 'h2') insertIntoBody('\n## ', '\n', 'Subtítulo');
+      else if (action === 'h3') insertIntoBody('\n### ', '\n', 'Seção');
+      else if (action === 'bold') insertIntoBody('**', '**', 'texto em negrito');
+      else if (action === 'italic') insertIntoBody('*', '*', 'texto em itálico');
+      else if (action === 'quote') insertIntoBody('\n> ', '\n', 'Citação em destaque');
+      else if (action === 'list') insertIntoBody('\n- ', '\n', 'Item da lista');
+      else if (action === 'link') {
+        const url = window.prompt('Endereço do link (https://... ou /...):', 'https://');
+        if (!url) return;
+        insertIntoBody('[', `](${url.trim()})`, 'texto do link');
+      }
+    });
+  });
+
+  document.getElementById('nm-btn-inline-img').addEventListener('click', () => {
+    document.getElementById('nm-inline-img-file').click();
+  });
+
+  document.getElementById('nm-inline-img-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      const { res, data } = await api('/api/admin/upload', {
+        method: 'POST',
+        body: JSON.stringify({ dataUrl }),
+      });
+      if (res.ok && data.url) {
+        insertIntoBody(`\n![Descrição da imagem](${data.url})\n`, '', '');
+        toast('Imagem inserida no corpo da reportagem!', 'success');
+      } else {
+        toast(data.error || 'Erro ao enviar imagem.', 'error');
+      }
+    } catch {
+      toast('Falha ao ler imagem.', 'error');
+    } finally {
+      e.target.value = '';
+    }
+  });
+
   document.getElementById('nm-imagem').addEventListener('input', updatePresetSelection);
   document.querySelectorAll('[data-preset-img]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -903,13 +1117,20 @@
   document.getElementById('noticia-modal-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = document.getElementById('nm-id').value;
+    const tipo = document.getElementById('nm-tipo').value;
     const dateVal = document.getElementById('nm-data').value;
     const payload = {
+      tipo,
       titulo: document.getElementById('nm-titulo').value.trim(),
+      subtitulo: document.getElementById('nm-subtitulo').value.trim(),
+      categoria: document.getElementById('nm-categoria').value.trim() || 'Reportagem',
+      autor: document.getElementById('nm-autor').value.trim() || 'Redação Exército Comuna',
+      slug: document.getElementById('nm-slug').value.trim(),
       resumo: document.getElementById('nm-resumo').value.trim(),
+      conteudo: document.getElementById('nm-conteudo').value.trim(),
       status: document.getElementById('nm-status').value,
       publicadaEm: dateVal ? `${dateVal}T12:00:00.000Z` : new Date().toISOString(),
-      link: document.getElementById('nm-link').value.trim(),
+      link: tipo === 'externa' ? document.getElementById('nm-link').value.trim() : '',
       imagem: document.getElementById('nm-imagem').value.trim(),
     };
 
@@ -924,11 +1145,11 @@
         });
 
     if (!res.ok || !data.ok) {
-      toast(data.error || 'Erro ao salvar notícia.', 'error');
+      toast(data.error || 'Erro ao salvar publicação.', 'error');
       return;
     }
     closeModal('noticia-modal');
-    toast(id ? 'Notícia atualizada!' : 'Notícia salva!', 'success');
+    toast(id ? 'Publicação atualizada!' : 'Publicação salva!', 'success');
     loadOverview(true);
   });
 
