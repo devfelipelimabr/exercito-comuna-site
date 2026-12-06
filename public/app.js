@@ -346,10 +346,16 @@
   const noticiasContainer = document.getElementById('noticias-container');
   let newsTimer = null;
 
-  function renderNews(noticias) {
+  const MAX_HOME_NEWS_SLIDES = 5;
+
+  function renderNews(rawNoticias) {
     if (!noticiasContainer) return;
 
-    if (!Array.isArray(noticias) || noticias.length === 0) {
+    const noticias = Array.isArray(rawNoticias)
+      ? rawNoticias.slice(0, MAX_HOME_NEWS_SLIDES)
+      : [];
+
+    if (noticias.length === 0) {
       noticiasContainer.innerHTML =
         '<div class="empty-box">Nenhuma notícia publicada por enquanto. Acompanhe o movimento pelas redes sociais.</div>';
       return;
