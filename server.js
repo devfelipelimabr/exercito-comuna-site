@@ -208,6 +208,20 @@ function ensureUniqueSlug(desired, existingList, excludeId = null) {
   return `${base}-${i}`;
 }
 
+function sanitizeFontes(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((f) => {
+      if (!f || typeof f !== 'object') return null;
+      const titulo = typeof f.titulo === 'string' ? f.titulo.trim().slice(0, 220) : '';
+      const url = typeof f.url === 'string' ? sanitizeSafeUrl(f.url) : '';
+      if (!titulo) return null;
+      return { titulo, url };
+    })
+    .filter(Boolean)
+    .slice(0, 20);
+}
+
 function loadStore() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -247,6 +261,8 @@ function loadStore() {
           autor: typeof n.autor === 'string' && n.autor.trim() ? n.autor.trim() : 'Redação Exército Comuna',
           resumo: n.resumo || '',
           conteudo: typeof n.conteudo === 'string' ? n.conteudo : '',
+          analiseEditorial: typeof n.analiseEditorial === 'string' ? n.analiseEditorial : '',
+          fontes: sanitizeFontes(n.fontes),
           imagem: n.imagem || '',
           link,
           status: n.status || 'publicada',
@@ -1171,6 +1187,9 @@ async function handleApi(req, res, url) {
             ? body.autor.trim()
             : 'Redação Exército Comuna';
         const conteudo = typeof body.conteudo === 'string' ? body.conteudo.trim() : '';
+        const analiseEditorial =
+          typeof body.analiseEditorial === 'string' ? body.analiseEditorial.trim() : '';
+        const fontes = sanitizeFontes(body.fontes);
         const imagem = sanitizeSafeUrl(typeof body.imagem === 'string' ? body.imagem : '');
         const link =
           tipo === 'externa'
@@ -1207,6 +1226,8 @@ async function handleApi(req, res, url) {
           autor,
           resumo,
           conteudo,
+          analiseEditorial,
+          fontes,
           imagem,
           link,
           status,
@@ -1242,6 +1263,12 @@ async function handleApi(req, res, url) {
             item.autor = body.autor.trim() || 'Redação Exército Comuna';
           }
           if (typeof body.conteudo === 'string') item.conteudo = body.conteudo.trim();
+          if (typeof body.analiseEditorial === 'string') {
+            item.analiseEditorial = body.analiseEditorial.trim();
+          }
+          if (Array.isArray(body.fontes)) {
+            item.fontes = sanitizeFontes(body.fontes);
+          }
           if (typeof body.imagem === 'string') item.imagem = sanitizeSafeUrl(body.imagem);
           if (typeof body.link === 'string') {
             item.link = item.tipo === 'externa' ? sanitizeSafeUrl(body.link) : '';
@@ -1654,6 +1681,36 @@ function renderArticlePageHtml(req, item, isDraftPreview = false) {
   const dateLabel = formatDatePtBr(item.publicadaEm);
   const bodySource = item.conteudo && item.conteudo.trim() ? item.conteudo : item.resumo;
   const articleBodyHtml = renderMarkdownLite(bodySource);
+  const hasAnalysis = Boolean(item.analiseEditorial && item.analiseEditorial.trim());
+  const analysisHtml = hasAnalysis
+    ? `
+      <section class="article-analysis" aria-labelledby="analise-editorial-heading">
+        <p class="article-analysis-eyebrow">Análise editorial · Opinião separada dos dados</p>
+        <h2 id="analise-editorial-heading" class="article-analysis-title">Leitura política do movimento</h2>
+        <div class="article-body">
+          ${renderMarkdownLite(item.analiseEditorial)}
+        </div>
+      </section>
+    `
+    : '';
+
+  const fontes = Array.isArray(item.fontes) ? item.fontes.filter((f) => f && f.titulo) : [];
+  const sourcesHtml = fontes.length
+    ? `
+      <section class="article-sources" aria-labelledby="fontes-citadas-heading">
+        <h2 id="fontes-citadas-heading" class="article-sources-title">Fontes citadas</h2>
+        <ul class="article-sources-list">
+          ${fontes
+            .map((f) =>
+              f.url
+                ? `<li><a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(f.titulo)} <span aria-hidden="true">↗</span></a></li>`
+                : `<li>${escapeHtml(f.titulo)}</li>`
+            )
+            .join('')}
+        </ul>
+      </section>
+    `
+    : '';
 
   const shareText = `${item.titulo} — Exército Comuna`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${shareText}\n${canonicalUrl}`)}`;
@@ -1677,7 +1734,7 @@ function renderArticlePageHtml(req, item, isDraftPreview = false) {
         <h1 class="article-headline">${escapeHtml(item.titulo)}</h1>
         ${item.subtitulo ? `<p class="article-subtitle">${escapeHtml(item.subtitulo)}</p>` : ''}
         <div class="article-meta">
-          <span>Por <span class="article-author">${escapeHtml(item.autor || 'Redação Exército Comuna')}</span></span>
+          <span>Autoria: <span class="article-author">${escapeHtml(item.autor || 'Redação Exército Comuna')}</span></span>
         </div>
       </header>
 
@@ -1687,9 +1744,15 @@ function renderArticlePageHtml(req, item, isDraftPreview = false) {
         <img src="${escapeHtml(coverSrc)}" alt="${escapeHtml(item.titulo)}">
       </figure>
 
-      <div class="article-body">
-        ${articleBodyHtml}
-      </div>
+      <section aria-label="Dados e fatos apurados">
+        ${hasAnalysis ? '<p class="article-section-label">Fatos e dados apurados</p>' : ''}
+        <div class="article-body">
+          ${articleBodyHtml}
+        </div>
+      </section>
+
+      ${analysisHtml}
+      ${sourcesHtml}
 
       <section class="article-share" aria-label="Compartilhar reportagem">
         <p class="article-share-title">Compartilhar esta reportagem</p>

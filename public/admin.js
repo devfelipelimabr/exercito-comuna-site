@@ -691,6 +691,60 @@
     }
   }
 
+  function setAnaliseEditorMode(mode) {
+    const isPreview = mode === 'preview';
+    const tabWrite = document.getElementById('nm-analise-tab-write');
+    const tabPreview = document.getElementById('nm-analise-tab-preview');
+    const toolbar = document.getElementById('nm-analise-toolbar');
+    const textarea = document.getElementById('nm-analise');
+    const preview = document.getElementById('nm-analise-preview');
+
+    tabWrite.classList.toggle('is-active', !isPreview);
+    tabWrite.setAttribute('aria-selected', !isPreview ? 'true' : 'false');
+    tabPreview.classList.toggle('is-active', isPreview);
+    tabPreview.setAttribute('aria-selected', isPreview ? 'true' : 'false');
+    toolbar.hidden = isPreview;
+    textarea.hidden = isPreview;
+    preview.hidden = !isPreview;
+    if (isPreview) {
+      preview.innerHTML = renderAdminMarkdownPreview(textarea.value);
+    }
+  }
+
+  function addFonteRow(titulo = '', url = '') {
+    const list = document.getElementById('nm-fontes-list');
+    const row = document.createElement('div');
+    row.className = 'source-row';
+    row.innerHTML = `
+      <input type="text" class="input fonte-titulo-input" placeholder="Ex.: IBGE — Publicação original" value="${esc(titulo)}">
+      <input type="url" class="input fonte-url-input" placeholder="https://... (opcional)" value="${esc(url)}">
+      <button type="button" class="btn btn-danger btn-sm btn-remove-fonte" title="Remover fonte">✕</button>
+    `;
+    row.querySelector('.btn-remove-fonte').addEventListener('click', () => {
+      row.remove();
+    });
+    list.appendChild(row);
+  }
+
+  function resetFontesBuilder(fontes = []) {
+    const list = document.getElementById('nm-fontes-list');
+    list.innerHTML = '';
+    if (Array.isArray(fontes) && fontes.length) {
+      fontes.forEach((f) => addFonteRow(f.titulo || '', f.url || ''));
+    } else {
+      addFonteRow('', '');
+    }
+  }
+
+  function collectFontesFromForm() {
+    return Array.from(document.querySelectorAll('#nm-fontes-list .source-row'))
+      .map((row) => ({
+        titulo: (row.querySelector('.fonte-titulo-input')?.value || '').trim(),
+        url: (row.querySelector('.fonte-url-input')?.value || '').trim(),
+      }))
+      .filter((f) => f.titulo.length > 0);
+  }
+
   function renderNoticiasList() {
     const wrap = document.getElementById('noticias-admin-list');
     if (!state.noticias.length) {
@@ -705,6 +759,8 @@
         const isDraft = n.status === 'rascunho';
         const isAutoral = n.tipo !== 'externa';
         const pageUrl = isAutoral && n.slug ? `/noticias/${encodeURIComponent(n.slug)}` : '';
+        const fontesCount = Array.isArray(n.fontes) ? n.fontes.length : 0;
+        const hasAnalise = Boolean(n.analiseEditorial && n.analiseEditorial.trim());
         return `
           <article class="news-admin-card">
             <img class="news-thumb" src="${esc(img)}" alt="${esc(n.titulo)}">
@@ -712,6 +768,8 @@
               <div class="toolbar-group" style="margin-bottom:0.35rem">
                 <span class="status-pill ${isDraft ? 'is-muted' : 'is-ok'}">${isDraft ? 'Rascunho' : 'Publicada'}</span>
                 <span class="status-pill ${isAutoral ? 'is-warn' : 'is-muted'}">${isAutoral ? esc(n.categoria || 'Reportagem') : 'Link externo'}</span>
+                ${isAutoral && hasAnalise ? '<span class="status-pill is-ok">Com análise editorial</span>' : ''}
+                ${isAutoral && fontesCount ? `<span class="field-hint">${fontesCount} fonte${fontesCount > 1 ? 's' : ''}</span>` : ''}
                 <span class="field-hint">${formatDateShort(n.publicadaEm)}</span>
               </div>
               <h3 style="margin:0;font-family:var(--font-display);font-weight:400;text-transform:uppercase;font-size:1.1rem">${esc(n.titulo)}</h3>
@@ -787,15 +845,18 @@
     document.getElementById('nm-slug').value = item ? item.slug || '' : '';
     document.getElementById('nm-resumo').value = item ? item.resumo : '';
     document.getElementById('nm-conteudo').value = item ? item.conteudo || '' : '';
+    document.getElementById('nm-analise').value = item ? item.analiseEditorial || '' : '';
     document.getElementById('nm-status').value = item ? item.status || 'publicada' : 'publicada';
     document.getElementById('nm-data').value = (item?.publicadaEm || new Date().toISOString()).slice(0, 10);
     document.getElementById('nm-link').value = item ? item.link || '' : '';
     document.getElementById('nm-imagem').value = item ? item.imagem || '' : '';
     document.getElementById('nm-imagem-file').value = '';
+    resetFontesBuilder(item?.fontes || []);
     nmSlugTouched = Boolean(item && item.slug);
     syncNewsModalTypeUI();
     updateSlugPreview();
     setNewsEditorMode('write');
+    setAnaliseEditorMode('write');
     updatePresetSelection();
     openModal('noticia-modal');
   }
@@ -1031,9 +1092,13 @@
 
   document.getElementById('nm-tab-write').addEventListener('click', () => setNewsEditorMode('write'));
   document.getElementById('nm-tab-preview').addEventListener('click', () => setNewsEditorMode('preview'));
+  document.getElementById('nm-analise-tab-write').addEventListener('click', () => setAnaliseEditorMode('write'));
+  document.getElementById('nm-analise-tab-preview').addEventListener('click', () => setAnaliseEditorMode('preview'));
+  document.getElementById('btn-add-fonte').addEventListener('click', () => addFonteRow('', ''));
 
-  function insertIntoBody(before, after = '', placeholder = '') {
-    const ta = document.getElementById('nm-conteudo');
+  function insertIntoTextarea(targetId, before, after = '', placeholder = '') {
+    const ta = document.getElementById(targetId || 'nm-conteudo');
+    if (!ta) return;
     const start = ta.selectionStart ?? ta.value.length;
     const end = ta.selectionEnd ?? ta.value.length;
     const selected = ta.value.slice(start, end) || placeholder;
@@ -1045,16 +1110,17 @@
   document.querySelectorAll('[data-md]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const action = btn.dataset.md;
-      if (action === 'h2') insertIntoBody('\n## ', '\n', 'Subtítulo');
-      else if (action === 'h3') insertIntoBody('\n### ', '\n', 'Seção');
-      else if (action === 'bold') insertIntoBody('**', '**', 'texto em negrito');
-      else if (action === 'italic') insertIntoBody('*', '*', 'texto em itálico');
-      else if (action === 'quote') insertIntoBody('\n> ', '\n', 'Citação em destaque');
-      else if (action === 'list') insertIntoBody('\n- ', '\n', 'Item da lista');
+      const targetId = btn.dataset.mdTarget || 'nm-conteudo';
+      if (action === 'h2') insertIntoTextarea(targetId, '\n## ', '\n', 'Subtítulo');
+      else if (action === 'h3') insertIntoTextarea(targetId, '\n### ', '\n', 'Seção');
+      else if (action === 'bold') insertIntoTextarea(targetId, '**', '**', 'texto em negrito');
+      else if (action === 'italic') insertIntoTextarea(targetId, '*', '*', 'texto em itálico');
+      else if (action === 'quote') insertIntoTextarea(targetId, '\n> ', '\n', 'Citação em destaque');
+      else if (action === 'list') insertIntoTextarea(targetId, '\n- ', '\n', 'Item da lista');
       else if (action === 'link') {
         const url = window.prompt('Endereço do link (https://... ou /...):', 'https://');
         if (!url) return;
-        insertIntoBody('[', `](${url.trim()})`, 'texto do link');
+        insertIntoTextarea(targetId, '[', `](${url.trim()})`, 'texto do link');
       }
     });
   });
@@ -1073,7 +1139,7 @@
         body: JSON.stringify({ dataUrl }),
       });
       if (res.ok && data.url) {
-        insertIntoBody(`\n![Descrição da imagem](${data.url})\n`, '', '');
+        insertIntoTextarea('nm-conteudo', `\n![Descrição da imagem](${data.url})\n`, '', '');
         toast('Imagem inserida no corpo da reportagem!', 'success');
       } else {
         toast(data.error || 'Erro ao enviar imagem.', 'error');
@@ -1128,6 +1194,8 @@
       slug: document.getElementById('nm-slug').value.trim(),
       resumo: document.getElementById('nm-resumo').value.trim(),
       conteudo: document.getElementById('nm-conteudo').value.trim(),
+      analiseEditorial: document.getElementById('nm-analise').value.trim(),
+      fontes: collectFontesFromForm(),
       status: document.getElementById('nm-status').value,
       publicadaEm: dateVal ? `${dateVal}T12:00:00.000Z` : new Date().toISOString(),
       link: tipo === 'externa' ? document.getElementById('nm-link').value.trim() : '',

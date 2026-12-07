@@ -1461,3 +1461,32 @@ select {
   margin: 1rem 0;
   border: 1px solid var(--marca-borda);
 }
+
+.editorial-block {
+  padding: 1rem;
+  border: 1px solid var(--marca-borda-forte);
+  border-left: 3px solid var(--marca-sangue);
+  background-color: rgba(139, 30, 30, 0.08);
+}
+
+.source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.source-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--marca-borda);
+  background-color: var(--marca-fundo);
+}
+
+@media (min-width: 640px) {
+  .source-row {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
