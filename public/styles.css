@@ -674,6 +674,10 @@ section[id] {
   margin: 0;
   color: var(--marca-areia);
   font-size: 1.125rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .news-footer {

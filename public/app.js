@@ -347,6 +347,16 @@
   let newsTimer = null;
 
   const MAX_HOME_NEWS_SLIDES = 5;
+  const MAX_SLIDE_SUMMARY_CHARS = 220;
+
+  function truncateText(text, maxChars = MAX_SLIDE_SUMMARY_CHARS) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxChars) return clean;
+    const sliced = clean.slice(0, maxChars);
+    const lastSpace = sliced.lastIndexOf(' ');
+    const cut = lastSpace > maxChars * 0.6 ? sliced.slice(0, lastSpace) : sliced;
+    return `${cut.replace(/[.,;:!?-]+$/, '')}…`;
+  }
 
   function renderNews(rawNoticias) {
     if (!noticiasContainer) return;
@@ -381,10 +391,11 @@
           ? item.link.trim()
           : '';
         const externalAttrs = isAutoral ? '' : ' target="_blank" rel="noopener noreferrer"';
+        const shortSummary = truncateText(item.resumo, MAX_SLIDE_SUMMARY_CHARS);
         const footerLink = isAutoral
-          ? `<a class="news-link" href="${escapeHtml(articleHref)}">Ler reportagem <span aria-hidden="true">→</span></a>`
+          ? `<a class="news-link" href="${escapeHtml(articleHref)}">Ler reportagem completa <span aria-hidden="true">→</span></a>`
           : articleHref
-          ? `<a class="news-link" href="${escapeHtml(articleHref)}" target="_blank" rel="noopener noreferrer">Ler mais <span aria-hidden="true">↗</span></a>`
+          ? `<a class="news-link" href="${escapeHtml(articleHref)}" target="_blank" rel="noopener noreferrer">Ler matéria completa <span aria-hidden="true">↗</span></a>`
           : '<span class="news-source">Publicado pelo movimento</span>';
 
         const mediaHtml = articleHref
@@ -403,7 +414,7 @@
               <div class="linha-tracejada" aria-hidden="true"></div>
               <div class="news-content">
                 ${mediaHtml}
-                <p class="news-summary">${escapeHtml(item.resumo)}</p>
+                <p class="news-summary">${escapeHtml(shortSummary)}</p>
               </div>
               <div class="linha-tracejada" aria-hidden="true"></div>
               <div class="news-footer">${footerLink}</div>

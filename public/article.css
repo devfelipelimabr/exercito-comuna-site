@@ -525,6 +525,10 @@
   line-height: 1.6;
   color: var(--marca-areia);
   flex: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .archive-card-footer {
