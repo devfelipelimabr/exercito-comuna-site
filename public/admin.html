@@ -254,11 +254,32 @@
             <div class="card-head">
               <div>
                 <h2 class="card-title">Gerenciar notícias</h2>
-                <p class="card-subtitle">Notícias publicadas aparecem automaticamente no carrossel do site</p>
+                <p class="card-subtitle">As 5 mais recentes aparecem no carrossel inicial; todas ficam disponíveis em /noticias</p>
               </div>
               <button id="btn-new-news" class="btn btn-gold btn-sm" type="button">+ Nova notícia</button>
             </div>
+            <div class="toolbar news-toolbar">
+              <div class="filter-controls">
+                <input id="filter-noticia-search" class="input" type="search" placeholder="Buscar por título, editoria ou resumo...">
+                <select id="filter-noticia-status" class="select" aria-label="Filtrar notícias por status ou tipo">
+                  <option value="todas">Todas as publicações</option>
+                  <option value="publicada">Publicadas</option>
+                  <option value="rascunho">Rascunhos</option>
+                  <option value="autoral">Reportagens autorais</option>
+                  <option value="externa">Links externos</option>
+                </select>
+              </div>
+              <div class="toolbar-group">
+                <label for="noticias-page-size" class="field-hint">Exibir</label>
+                <select id="noticias-page-size" class="select select-compact" aria-label="Quantidade de notícias por página">
+                  <option value="5" selected>5 por página</option>
+                  <option value="10">10 por página</option>
+                  <option value="20">20 por página</option>
+                </select>
+              </div>
+            </div>
             <div id="noticias-admin-list" class="news-admin-list"></div>
+            <nav id="noticias-pagination" class="pagination-bar" aria-label="Paginação de notícias" hidden></nav>
           </article>
         </section>
 

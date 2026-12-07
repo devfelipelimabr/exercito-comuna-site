@@ -745,17 +745,102 @@
       .filter((f) => f.titulo.length > 0);
   }
 
-  function renderNoticiasList() {
-    const wrap = document.getElementById('noticias-admin-list');
-    if (!state.noticias.length) {
-      wrap.innerHTML =
-        '<div class="empty-state">Nenhuma notícia cadastrada ainda. Clique em <strong>+ Nova notícia</strong> para publicar no carrossel do site.</div>';
+  let noticiasPage = 1;
+  let noticiasPageSize = 5;
+
+  function getFilteredNoticias() {
+    const q = (document.getElementById('filter-noticia-search')?.value || '').trim().toLowerCase();
+    const filter = document.getElementById('filter-noticia-status')?.value || 'todas';
+    return state.noticias.filter((n) => {
+      const isDraft = n.status === 'rascunho';
+      const isAutoral = n.tipo !== 'externa';
+      if (filter === 'publicada' && isDraft) return false;
+      if (filter === 'rascunho' && !isDraft) return false;
+      if (filter === 'autoral' && !isAutoral) return false;
+      if (filter === 'externa' && isAutoral) return false;
+      if (!q) return true;
+      return (
+        (n.titulo || '').toLowerCase().includes(q) ||
+        (n.resumo || '').toLowerCase().includes(q) ||
+        (n.categoria || '').toLowerCase().includes(q) ||
+        (n.autor || '').toLowerCase().includes(q)
+      );
+    });
+  }
+
+  function renderNoticiasPagination(totalItems, totalPages, startIdx, endIdx) {
+    const nav = document.getElementById('noticias-pagination');
+    if (!nav) return;
+
+    if (totalItems === 0 || totalPages <= 1) {
+      if (totalItems > 0) {
+        nav.hidden = false;
+        nav.innerHTML = `<p class="pagination-info">Mostrando ${totalItems} de ${totalItems} ${totalItems === 1 ? 'publicação' : 'publicações'}</p>`;
+      } else {
+        nav.hidden = true;
+        nav.innerHTML = '';
+      }
       return;
     }
 
-    wrap.innerHTML = state.noticias
+    const pageButtons = [];
+    for (let p = 1; p <= totalPages; p += 1) {
+      pageButtons.push(
+        `<button type="button" class="pagination-btn ${p === noticiasPage ? 'is-active' : ''}" data-news-page="${p}" aria-label="Página ${p}" ${p === noticiasPage ? 'aria-current="page"' : ''}>${p}</button>`
+      );
+    }
+
+    nav.hidden = false;
+    nav.innerHTML = `
+      <p class="pagination-info">Mostrando ${startIdx + 1}–${endIdx} de ${totalItems} publicações</p>
+      <div class="pagination-controls">
+        <button type="button" class="pagination-btn" data-news-page="${noticiasPage - 1}" ${noticiasPage <= 1 ? 'disabled' : ''}>← Anterior</button>
+        ${pageButtons.join('')}
+        <button type="button" class="pagination-btn" data-news-page="${noticiasPage + 1}" ${noticiasPage >= totalPages ? 'disabled' : ''}>Próxima →</button>
+      </div>
+    `;
+
+    nav.querySelectorAll('[data-news-page]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextPage = Number(btn.dataset.newsPage);
+        if (!Number.isFinite(nextPage) || nextPage < 1 || nextPage > totalPages || nextPage === noticiasPage) return;
+        noticiasPage = nextPage;
+        renderNoticiasList();
+        document.getElementById('tab-noticias')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }
+
+  function renderNoticiasList() {
+    const wrap = document.getElementById('noticias-admin-list');
+    const filtered = getFilteredNoticias();
+
+    if (!state.noticias.length) {
+      wrap.innerHTML =
+        '<div class="empty-state">Nenhuma notícia cadastrada ainda. Clique em <strong>+ Nova notícia</strong> para publicar no carrossel do site.</div>';
+      renderNoticiasPagination(0, 0, 0, 0);
+      return;
+    }
+
+    if (!filtered.length) {
+      wrap.innerHTML =
+        '<div class="empty-state">Nenhuma publicação encontrada com esse filtro.</div>';
+      renderNoticiasPagination(0, 0, 0, 0);
+      return;
+    }
+
+    const totalItems = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(totalItems / noticiasPageSize));
+    if (noticiasPage > totalPages) noticiasPage = totalPages;
+    if (noticiasPage < 1) noticiasPage = 1;
+
+    const startIdx = (noticiasPage - 1) * noticiasPageSize;
+    const endIdx = Math.min(startIdx + noticiasPageSize, totalItems);
+    const pageItems = filtered.slice(startIdx, endIdx);
+
+    wrap.innerHTML = pageItems
       .map((n, idx) => {
-        const img = n.imagem || `/assets/news-fallback-${(idx % 3) + 1}.png`;
+        const img = n.imagem || `/assets/news-fallback-${((startIdx + idx) % 3) + 1}.png`;
         const isDraft = n.status === 'rascunho';
         const isAutoral = n.tipo !== 'externa';
         const pageUrl = isAutoral && n.slug ? `/noticias/${encodeURIComponent(n.slug)}` : '';
@@ -792,6 +877,8 @@
         `;
       })
       .join('');
+
+    renderNoticiasPagination(totalItems, totalPages, startIdx, endIdx);
 
     wrap.querySelectorAll('[data-toggle-news]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -1073,6 +1160,22 @@
     } catch {
       toast('Não foi possível copiar automaticamente.', 'error');
     }
+  });
+
+  // News Filters & Pagination
+  document.getElementById('filter-noticia-search')?.addEventListener('input', () => {
+    noticiasPage = 1;
+    renderNoticiasList();
+  });
+  document.getElementById('filter-noticia-status')?.addEventListener('change', () => {
+    noticiasPage = 1;
+    renderNoticiasList();
+  });
+  document.getElementById('noticias-page-size')?.addEventListener('change', (e) => {
+    const val = Number(e.target.value);
+    noticiasPageSize = Number.isFinite(val) && val > 0 ? val : 5;
+    noticiasPage = 1;
+    renderNoticiasList();
   });
 
   // News Modal
