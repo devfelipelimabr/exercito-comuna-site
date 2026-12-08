@@ -29,6 +29,7 @@
     enquete: null,
     enquetesHistorico: [],
     siteConfig: null,
+    apiKeys: [],
   };
 
   let confirmCallback = null;
@@ -183,6 +184,7 @@
     state.enquetesHistorico = data.enquetesHistorico || [];
     state.siteConfig = data.siteConfig || null;
     state.oauth = data.oauth || state.oauth || null;
+    state.apiKeys = data.apiKeys || [];
 
     renderAll();
     if (!silent) toast('Dados atualizados.', 'success');
@@ -343,6 +345,87 @@
     });
   }
 
+  function renderApiKeysList() {
+    const container = document.getElementById('api-keys-list');
+    if (!container) return;
+
+    const list = Array.isArray(state.apiKeys) ? state.apiKeys : [];
+    if (!list.length) {
+      container.innerHTML =
+        '<div class="empty-state">Nenhuma chave de API ativa. Gere uma chave acima para integrar serviços externos.</div>';
+      return;
+    }
+
+    container.innerHTML = `
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th>Prefixo</th>
+              <th>Responsável</th>
+              <th>Criada em</th>
+              <th>Último uso</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list
+              .map(
+                (k) => `
+                  <tr>
+                    <td><strong>${esc(k.nome || 'Chave sem nome')}</strong></td>
+                    <td>
+                      <span class="api-key-meta-label">Prefixo:</span>
+                      <code class="api-key-prefix">${esc(k.prefixo || '—')}</code>
+                    </td>
+                    <td class="mono" style="color:var(--marca-taupe)">
+                      <span class="api-key-meta-label">Responsável:</span>
+                      ${esc(k.ownerEmail || '—')}
+                    </td>
+                    <td class="mono" style="color:var(--marca-taupe)">
+                      <span class="api-key-meta-label">Criada em:</span>
+                      ${formatDateTime(k.criadoEm)}
+                    </td>
+                    <td class="mono" style="color:var(--marca-taupe)">
+                      <span class="api-key-meta-label">Último uso:</span>
+                      ${k.ultimoUsoEm ? formatDateTime(k.ultimoUsoEm) : 'Nunca usada'}
+                    </td>
+                    <td class="cell-actions">
+                      <button class="btn btn-danger btn-sm" type="button" data-revoke-api-key="${esc(k.id)}">Revogar</button>
+                    </td>
+                  </tr>
+                `
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    container.querySelectorAll('[data-revoke-api-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.apiKeys.find((x) => x.id === btn.dataset.revokeApiKey);
+        if (!item) return;
+        askConfirm(
+          'Revogar chave de API',
+          `Revogar permanentemente a chave "${item.nome || item.prefixo}"? Integrações que usam esta chave perderão acesso imediatamente.`,
+          async () => {
+            const { res, data } = await api(`/api/admin/api-keys/${encodeURIComponent(item.id)}`, {
+              method: 'DELETE',
+            });
+            if (res.ok && data.ok) {
+              toast('Chave de API revogada.', 'success');
+              loadOverview(true);
+            } else {
+              toast(data.error || 'Não foi possível revogar a chave de API.', 'error');
+            }
+          }
+        );
+      });
+    });
+  }
+
   function renderAll() {
     renderKPIs();
     renderOverviewPanels();
@@ -353,6 +436,7 @@
     populateSiteConfigForm();
     renderUsuariosTable();
     renderOAuthPanel();
+    renderApiKeysList();
   }
 
   // --- Render: KPIs & Overview ---
@@ -1640,6 +1724,64 @@
         toast('URI de redirecionamento copiada!', 'success');
       } catch {
         toast('Selecione e copie a URI manualmente.', 'error');
+      }
+    });
+  }
+
+  // API Keys handlers
+  const apiKeyForm = document.getElementById('api-key-form');
+  if (apiKeyForm) {
+    apiKeyForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nomeInput = document.getElementById('api-key-nome');
+      const submitBtn = document.getElementById('btn-create-api-key');
+      const nome = (nomeInput?.value || '').trim();
+      if (!nome) {
+        toast('Informe um nome para identificar a chave de API.', 'error');
+        return;
+      }
+
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const { res, data } = await api('/api/admin/api-keys', {
+          method: 'POST',
+          body: JSON.stringify({ nome }),
+        });
+        if (!res.ok || !data.ok || !data.token) {
+          toast(data.error || 'Erro ao gerar chave de API.', 'error');
+          return;
+        }
+
+        if (nomeInput) nomeInput.value = '';
+        const tokenInput = document.getElementById('api-key-created-token');
+        const createdBox = document.getElementById('api-key-created-box');
+        if (tokenInput) tokenInput.value = data.token;
+        if (createdBox) createdBox.hidden = false;
+        toast('Chave de API gerada! Copie e guarde em local seguro.', 'success');
+        loadOverview(true);
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
+      }
+    });
+  }
+
+  const btnCopyApiKey = document.getElementById('btn-copy-api-key');
+  if (btnCopyApiKey) {
+    btnCopyApiKey.addEventListener('click', async () => {
+      const tokenInput = document.getElementById('api-key-created-token');
+      const val = tokenInput?.value || '';
+      if (!val) return;
+      try {
+        await navigator.clipboard.writeText(val);
+        toast('Chave de API copiada!', 'success');
+      } catch {
+        try {
+          tokenInput.select();
+          document.execCommand('copy');
+          toast('Chave de API copiada!', 'success');
+        } catch {
+          toast('Selecione e copie a chave manualmente.', 'error');
+        }
       }
     });
   }

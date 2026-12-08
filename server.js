@@ -4,12 +4,22 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const {
+  generateApiToken,
+  sanitizeApiKey,
+  normalizeApiKeys,
+  createApiV1Handler,
+} = require('./lib/api-v1');
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads');
-const DATA_DIR = path.join(__dirname, 'data');
+const UPLOADS_DIR = process.env.UPLOADS_DIR
+  ? path.resolve(process.env.UPLOADS_DIR)
+  : path.join(PUBLIC_DIR, 'uploads');
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.join(__dirname, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
 const GOOGLE_CLIENT_SECRET = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
@@ -103,6 +113,7 @@ function createDefaultStore() {
       votantes: {},
     },
     enquetesHistorico: [],
+    apiKeys: [],
   };
 }
 
@@ -308,6 +319,7 @@ function loadStore() {
         : [],
       enquete: parsed.enquete || defaults.enquete,
       enquetesHistorico: Array.isArray(parsed.enquetesHistorico) ? parsed.enquetesHistorico : [],
+      apiKeys: normalizeApiKeys(parsed.apiKeys, OWNER_EMAIL),
     };
 
     if (!normalized.enquete.votantes || typeof normalized.enquete.votantes !== 'object') {
@@ -652,8 +664,29 @@ function buildAdminOverview() {
     },
     enquetesHistorico: store.enquetesHistorico,
     siteConfig: store.siteConfig,
+    apiKeys: (Array.isArray(store.apiKeys) ? store.apiKeys : [])
+      .map(sanitizeApiKey)
+      .filter(Boolean)
+      .sort((a, b) => new Date(b.criadoEm || 0) - new Date(a.criadoEm || 0)),
   };
 }
+
+const apiV1Handler = createApiV1Handler({
+  getStore: () => store,
+  saveStore,
+  ensureAdminUsers,
+  getAllowedAdminEmails,
+  buildAdminOverview,
+  readJsonBody,
+  isValidEmail,
+  sanitizeWhatsapp,
+  sanitizeSafeUrl,
+  sanitizeFontes,
+  ensureUniqueSlug,
+  mergeDeep,
+  getPublicOrigin,
+  UPLOADS_DIR,
+});
 
 function serveStaticFile(req, res, pathname) {
   let targetPath = pathname === '/' ? '/index.html' : pathname;
@@ -714,6 +747,11 @@ function serveStaticFile(req, res, pathname) {
 
 async function handleApi(req, res, url) {
   const { pathname, searchParams } = url;
+
+  // --- Portal REST API v1 (/api/v1/*) ---
+  if (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) {
+    return apiV1Handler.handleApiV1(req, res, url);
+  }
 
   // --- Public APIs ---
   if (pathname === '/health' && req.method === 'GET') {
@@ -1176,12 +1214,77 @@ async function handleApi(req, res, url) {
       }
     }
 
+    // --- Admin API Keys Management ---
+    if (pathname === '/api/admin/api-keys' && req.method === 'GET') {
+      const apiKeys = (Array.isArray(store.apiKeys) ? store.apiKeys : [])
+        .map(sanitizeApiKey)
+        .filter(Boolean)
+        .sort((a, b) => new Date(b.criadoEm || 0) - new Date(a.criadoEm || 0));
+      return sendJson(res, 200, { ok: true, apiKeys });
+    }
+
+    if (pathname === '/api/admin/api-keys' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req, 16 * 1024);
+        const nome = typeof body.nome === 'string' ? body.nome.trim() : '';
+        if (nome.length < 2 || nome.length > 80) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'Informe um nome para a chave entre 2 e 80 caracteres.',
+          });
+        }
+
+        const { token, prefixo, tokenHash } = generateApiToken();
+        const ownerEmail = String(currentUser.email || OWNER_EMAIL).trim().toLowerCase();
+        const record = {
+          id: crypto.randomUUID(),
+          nome,
+          prefixo,
+          tokenHash,
+          ownerEmail,
+          criadoEm: new Date().toISOString(),
+          ultimoUsoEm: null,
+        };
+        if (!Array.isArray(store.apiKeys)) store.apiKeys = [];
+        store.apiKeys.unshift(record);
+        saveStore(store);
+
+        return sendJson(res, 201, {
+          ok: true,
+          apiKey: sanitizeApiKey(record),
+          token,
+        });
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'Dados inválidos para chave de API.' });
+      }
+    }
+
+    if (pathname.startsWith('/api/admin/api-keys/') && req.method === 'DELETE') {
+      let id = '';
+      try {
+        id = decodeURIComponent(pathname.replace('/api/admin/api-keys/', '')).trim();
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'Identificador de chave inválido.' });
+      }
+      if (!Array.isArray(store.apiKeys)) store.apiKeys = [];
+      const idx = store.apiKeys.findIndex((k) => k.id === id);
+      if (idx === -1) {
+        return sendJson(res, 404, { ok: false, error: 'Chave de API não encontrada.' });
+      }
+      store.apiKeys.splice(idx, 1);
+      saveStore(store);
+      return sendJson(res, 200, { ok: true });
+    }
+
     // Backup JSON download
     if (pathname === '/api/admin/backup' && req.method === 'GET') {
       const safeExport = {
         exportedAt: new Date().toISOString(),
         siteConfig: store.siteConfig,
         adminUsers: store.adminUsers,
+        apiKeys: (Array.isArray(store.apiKeys) ? store.apiKeys : [])
+          .map(sanitizeApiKey)
+          .filter(Boolean),
         alistamentos: store.alistamentos,
         noticias: store.noticias,
         comentarios: store.comentarios || [],
@@ -1453,7 +1556,7 @@ async function handleApi(req, res, url) {
           const comment = store.comentarios[idx];
           comment.status = status;
           comment.moderadoEm = new Date().toISOString();
-          comment.moderadoPor = adminUser?.email || null;
+          comment.moderadoPor = currentUser?.email || null;
           saveStore(store);
           return sendJson(res, 200, { ok: true, comentario: comment });
         } catch {

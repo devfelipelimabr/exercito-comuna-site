@@ -599,6 +599,84 @@
           <article class="card">
             <div class="card-head">
               <div>
+                <h2 class="card-title">API do Portal (<code>/api/v1</code>) &amp; Chaves de Acesso</h2>
+                <p class="card-subtitle">Gere chaves Bearer para integrações, automações e clientes externos da API REST</p>
+              </div>
+              <a class="btn btn-ghost btn-sm" href="/api/v1/openapi.json" target="_blank" rel="noopener noreferrer">OpenAPI JSON ↗</a>
+            </div>
+
+            <form id="api-key-form" class="form-grid">
+              <div class="api-key-form-row">
+                <div class="field">
+                  <label for="api-key-nome">Nome / identificação da chave</label>
+                  <input id="api-key-nome" class="input" type="text" required maxlength="80" placeholder="Ex.: Integração WhatsApp / Automação">
+                </div>
+                <button id="btn-create-api-key" class="btn btn-gold" type="submit">Gerar chave de API</button>
+              </div>
+            </form>
+
+            <div id="api-key-created-box" class="api-key-reveal" role="status" aria-live="polite" hidden>
+              <div class="api-key-reveal-head">
+                <strong>Nova chave gerada</strong>
+                <span class="status-pill is-warn">Exibição única</span>
+              </div>
+              <p class="api-key-warning">
+                Copie e guarde esta chave agora em local seguro. Por segurança, o token completo não será exibido novamente.
+              </p>
+              <div class="api-key-reveal-row">
+                <input id="api-key-created-token" class="input mono" type="text" readonly aria-label="Token completo da chave de API recém-gerada">
+                <button id="btn-copy-api-key" class="btn btn-gold btn-sm" type="button">Copiar chave</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Chaves ativas</label>
+              <div id="api-keys-list"></div>
+            </div>
+
+            <details class="api-docs-details">
+              <summary class="api-docs-summary">Documentação rápida &amp; exemplos <code>curl</code></summary>
+              <div class="api-docs-body">
+                <p class="field-hint" style="margin:0;color:var(--marca-areia)">
+                  Envie a chave no cabeçalho HTTP <code>Authorization: Bearer SUA_CHAVE</code> em todas as requisições para <code>/api/v1/*</code>.
+                </p>
+
+                <div class="api-endpoints-grid">
+                  <div class="api-endpoint-item"><code>GET /api/v1/me</code><span>Valida a chave e retorna metadados</span></div>
+                  <div class="api-endpoint-item"><code>GET /api/v1/stats</code><span>Métricas gerais do portal</span></div>
+                  <div class="api-endpoint-item"><code>GET/POST/PUT/DELETE /api/v1/noticias</code><span>Gestão de notícias e reportagens</span></div>
+                  <div class="api-endpoint-item"><code>GET/PATCH/DELETE /api/v1/comentarios</code><span>Moderação de comentários</span></div>
+                  <div class="api-endpoint-item"><code>GET/POST/PATCH/DELETE /api/v1/alistamentos</code><span>Base de alistamentos</span></div>
+                  <div class="api-endpoint-item"><code>GET/POST /api/v1/enquete</code><span>Enquete ativa, histórico e criação</span></div>
+                  <div class="api-endpoint-item"><code>GET/PUT /api/v1/config</code><span>Configurações públicas do site</span></div>
+                  <div class="api-endpoint-item"><code>POST /api/v1/upload</code><span>Upload de imagens/PDF em base64</span></div>
+                </div>
+
+                <div class="field">
+                  <label>Exemplos com curl</label>
+                  <pre class="api-code-block"><code># Verificar autenticação e status da chave
+curl -H "Authorization: Bearer SUA_CHAVE" \
+  https://SEU_DOMINIO/api/v1/me
+
+# Consultar métricas do portal
+curl -H "Authorization: Bearer SUA_CHAVE" \
+  https://SEU_DOMINIO/api/v1/stats
+
+# Listar notícias cadastradas
+curl -H "Authorization: Bearer SUA_CHAVE" \
+  https://SEU_DOMINIO/api/v1/noticias</code></pre>
+                </div>
+
+                <div class="toolbar-group">
+                  <a class="btn btn-ghost btn-sm" href="/api/v1/openapi.json" target="_blank" rel="noopener noreferrer">Abrir especificação OpenAPI (/api/v1/openapi.json) ↗</a>
+                </div>
+              </div>
+            </details>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
                 <h2 class="card-title">Backup dos dados</h2>
                 <p class="card-subtitle">Exporte todos os alistamentos, notícias, enquetes e configurações</p>
               </div>
