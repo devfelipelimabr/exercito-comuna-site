@@ -73,4 +73,88 @@
       });
     });
   }
+
+  // Community comments form
+  const commentForm = document.getElementById('comment-form');
+  const commentTextarea = document.getElementById('comment-mensagem');
+  const commentCharCount = document.getElementById('comment-char-count');
+  const commentFeedback = document.getElementById('comment-feedback');
+  const commentSubmitBtn = document.getElementById('comment-submit-btn');
+
+  if (commentTextarea && commentCharCount) {
+    const updateCount = () => {
+      commentCharCount.textContent = `${commentTextarea.value.length}/1500`;
+    };
+    commentTextarea.addEventListener('input', updateCount);
+    updateCount();
+  }
+
+  if (commentForm) {
+    commentForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const slug = commentForm.dataset.slug || '';
+      const nome = (document.getElementById('comment-nome')?.value || '').trim();
+      const cidade = (document.getElementById('comment-cidade')?.value || '').trim();
+      const mensagem = (commentTextarea?.value || '').trim();
+      const website = (document.getElementById('comment-website')?.value || '').trim();
+
+      if (!slug) return;
+      if (nome.length < 2) {
+        if (commentFeedback) {
+          commentFeedback.classList.add('is-error');
+          commentFeedback.textContent = 'Informe seu nome ou apelido (mínimo 2 caracteres).';
+        }
+        return;
+      }
+      if (mensagem.length < 5) {
+        if (commentFeedback) {
+          commentFeedback.classList.add('is-error');
+          commentFeedback.textContent = 'Escreva um comentário com pelo menos 5 caracteres.';
+        }
+        return;
+      }
+
+      if (commentSubmitBtn) {
+        commentSubmitBtn.disabled = true;
+        commentSubmitBtn.textContent = 'ENVIANDO...';
+      }
+      if (commentFeedback) {
+        commentFeedback.classList.remove('is-error');
+        commentFeedback.textContent = '';
+      }
+
+      try {
+        const res = await fetch(`/api/noticias/${encodeURIComponent(slug)}/comentarios`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nome, cidade, mensagem, website }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          commentForm.reset();
+          if (commentCharCount) commentCharCount.textContent = '0/1500';
+          if (commentFeedback) {
+            commentFeedback.classList.remove('is-error');
+            commentFeedback.textContent =
+              data.message || 'Comentário enviado! Ele será publicado após aprovação da moderação.';
+          }
+        } else {
+          if (commentFeedback) {
+            commentFeedback.classList.add('is-error');
+            commentFeedback.textContent = data.error || 'Não foi possível enviar seu comentário.';
+          }
+        }
+      } catch {
+        if (commentFeedback) {
+          commentFeedback.classList.add('is-error');
+          commentFeedback.textContent = 'Erro de conexão. Tente novamente em instantes.';
+        }
+      } finally {
+        if (commentSubmitBtn) {
+          commentSubmitBtn.disabled = false;
+          commentSubmitBtn.textContent = 'ENVIAR COMENTÁRIO';
+        }
+      }
+    });
+  }
 })();

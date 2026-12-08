@@ -87,6 +87,14 @@
           <span id="badge-noticias" class="nav-badge">0</span>
         </button>
 
+        <button class="nav-item" type="button" data-tab="comentarios">
+          <span class="nav-item-left">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Comentários</span>
+          </span>
+          <span id="badge-comentarios" class="nav-badge">0</span>
+        </button>
+
         <button class="nav-item" type="button" data-tab="enquete">
           <span class="nav-item-left">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
@@ -280,6 +288,31 @@
             </div>
             <div id="noticias-admin-list" class="news-admin-list"></div>
             <nav id="noticias-pagination" class="pagination-bar" aria-label="Paginação de notícias" hidden></nav>
+          </article>
+        </section>
+
+        <!-- TAB: Comentários -->
+        <section id="tab-comentarios" data-panel="comentarios" class="form-grid" hidden>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Moderação de comentários</h2>
+                <p class="card-subtitle">Apenas comentários aprovados são exibidos nas páginas de reportagens</p>
+              </div>
+              <span id="comentarios-filter-count" class="field-hint">0 comentários</span>
+            </div>
+            <div class="toolbar news-toolbar">
+              <div class="filter-controls">
+                <input id="filter-comentario-search" class="input" type="search" placeholder="Buscar por nome, cidade, reportagem ou texto...">
+                <select id="filter-comentario-status" class="select" aria-label="Filtrar comentários por status">
+                  <option value="todos">Todos os status</option>
+                  <option value="pendente">Pendentes de aprovação</option>
+                  <option value="aprovado">Aprovados (publicados)</option>
+                  <option value="rejeitado">Rejeitados</option>
+                </select>
+              </div>
+            </div>
+            <div id="comentarios-admin-list" class="comment-admin-list"></div>
           </article>
         </section>
 

@@ -1563,3 +1563,37 @@ select {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+/* Moderação de comentários */
+.comment-admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.comment-admin-card {
+  border: 1px solid var(--marca-borda);
+  border-left: 3px solid var(--marca-borda-forte);
+  background-color: var(--marca-fundo);
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.comment-admin-card.is-pending {
+  border-left-color: var(--marca-ouro);
+}
+
+.comment-admin-card.is-approved {
+  border-left-color: var(--marca-sucesso);
+}
+
+.comment-admin-msg {
+  margin: 0;
+  color: var(--marca-creme);
+  font-size: 0.95rem;
+  line-height: 1.6;
+  white-space: pre-line;
+  word-break: break-word;
+}

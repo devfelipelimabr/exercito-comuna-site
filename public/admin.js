@@ -5,6 +5,7 @@
     overview: 'Visão Geral',
     alistamentos: 'Alistamentos',
     noticias: 'Notícias',
+    comentarios: 'Comentários',
     enquete: 'Enquete ao Vivo',
     conteudo: 'Conteúdo do Site',
     usuarios: 'Usuários',
@@ -24,6 +25,7 @@
     usuarios: [],
     alistamentos: [],
     noticias: [],
+    comentarios: [],
     enquete: null,
     enquetesHistorico: [],
     siteConfig: null,
@@ -176,6 +178,7 @@
     state.usuarios = data.usuarios || [];
     state.alistamentos = data.alistamentos || [];
     state.noticias = data.noticias || [];
+    state.comentarios = data.comentarios || [];
     state.enquete = data.enquete || null;
     state.enquetesHistorico = data.enquetesHistorico || [];
     state.siteConfig = data.siteConfig || null;
@@ -345,6 +348,7 @@
     renderOverviewPanels();
     renderAlistamentosTable();
     renderNoticiasList();
+    renderComentariosList();
     renderEnquetePanel();
     populateSiteConfigForm();
     renderUsuariosTable();
@@ -356,6 +360,8 @@
     const s = state.stats;
     document.getElementById('badge-alistamentos').textContent = s.totalAlistamentos ?? 0;
     document.getElementById('badge-noticias').textContent = s.noticiasPublicadas ?? 0;
+    const badgeComentarios = document.getElementById('badge-comentarios');
+    if (badgeComentarios) badgeComentarios.textContent = s.comentariosPendentes ?? 0;
     document.getElementById('badge-votos').textContent = s.totalVotosEnquete ?? 0;
     const badgeUsuarios = document.getElementById('badge-usuarios');
     if (badgeUsuarios) badgeUsuarios.textContent = s.totalUsuariosAtivos ?? state.usuarios.length ?? 1;
@@ -955,6 +961,122 @@
     });
   }
 
+  // --- Render: Comentários ---
+  function renderComentariosList() {
+    const wrap = document.getElementById('comentarios-admin-list');
+    const countEl = document.getElementById('comentarios-filter-count');
+    if (!wrap) return;
+
+    const q = (document.getElementById('filter-comentario-search')?.value || '').trim().toLowerCase();
+    const st = document.getElementById('filter-comentario-status')?.value || 'todos';
+    const list = (state.comentarios || []).filter((c) => {
+      if (st !== 'todos' && c.status !== st) return false;
+      if (!q) return true;
+      return (
+        (c.nome || '').toLowerCase().includes(q) ||
+        (c.cidade || '').toLowerCase().includes(q) ||
+        (c.mensagem || '').toLowerCase().includes(q) ||
+        (c.noticiaTitulo || '').toLowerCase().includes(q)
+      );
+    });
+
+    if (countEl) {
+      countEl.textContent = list.length === 1 ? '1 comentário' : `${list.length} comentários`;
+    }
+
+    if (!list.length) {
+      wrap.innerHTML =
+        '<div class="empty-state">Nenhum comentário encontrado neste filtro.</div>';
+      return;
+    }
+
+    const statusMeta = {
+      pendente: { label: 'Pendente', pill: 'is-warn', card: 'is-pending' },
+      aprovado: { label: 'Aprovado', pill: 'is-ok', card: 'is-approved' },
+      rejeitado: { label: 'Rejeitado', pill: 'is-muted', card: '' },
+    };
+
+    wrap.innerHTML = list
+      .map((c) => {
+        const meta = statusMeta[c.status] || statusMeta.pendente;
+        const articleHref = c.noticiaSlug ? `/noticias/${encodeURIComponent(c.noticiaSlug)}#comentarios` : '';
+        return `
+          <article class="comment-admin-card ${meta.card}">
+            <div class="toolbar-group" style="justify-content:space-between">
+              <div class="toolbar-group">
+                <span class="status-pill ${meta.pill}">${meta.label}</span>
+                <strong>${esc(c.nome)}</strong>
+                ${c.cidade ? `<span class="field-hint">· ${esc(c.cidade)}</span>` : ''}
+              </div>
+              <span class="field-hint mono">${formatDateTime(c.criadoEm)}</span>
+            </div>
+            <div class="field-hint">
+              Reportagem: ${
+                articleHref
+                  ? `<a href="${esc(articleHref)}" target="_blank" rel="noopener noreferrer" style="color:var(--marca-ouro)">${esc(c.noticiaTitulo || c.noticiaSlug)} ↗</a>`
+                  : esc(c.noticiaTitulo || '—')
+              }
+            </div>
+            <p class="comment-admin-msg">${esc(c.mensagem)}</p>
+            <div class="toolbar-group">
+              ${
+                c.status !== 'aprovado'
+                  ? `<button class="btn btn-gold btn-sm" type="button" data-mod-comment="${esc(c.id)}" data-mod-status="aprovado">Aprovar e publicar</button>`
+                  : ''
+              }
+              ${
+                c.status !== 'rejeitado'
+                  ? `<button class="btn btn-ghost btn-sm" type="button" data-mod-comment="${esc(c.id)}" data-mod-status="rejeitado">Rejeitar</button>`
+                  : ''
+              }
+              <button class="btn btn-danger btn-sm" type="button" data-del-comment="${esc(c.id)}">Excluir</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    wrap.querySelectorAll('[data-mod-comment]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.modComment;
+        const status = btn.dataset.modStatus;
+        const { res, data } = await api(`/api/admin/comentarios/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        });
+        if (res.ok && data.ok) {
+          toast(
+            status === 'aprovado'
+              ? 'Comentário aprovado e publicado na reportagem!'
+              : 'Comentário rejeitado.',
+            'success'
+          );
+          loadOverview(true);
+        } else {
+          toast(data.error || 'Erro ao moderar comentário.', 'error');
+        }
+      });
+    });
+
+    wrap.querySelectorAll('[data-del-comment]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = state.comentarios.find((x) => x.id === btn.dataset.delComment);
+        if (!item) return;
+        askConfirm('Excluir comentário', `Excluir permanentemente o comentário de ${item.nome}?`, async () => {
+          const { res } = await api(`/api/admin/comentarios/${encodeURIComponent(item.id)}`, {
+            method: 'DELETE',
+          });
+          if (res.ok) {
+            toast('Comentário excluído.', 'success');
+            loadOverview(true);
+          } else {
+            toast('Não foi possível excluir.', 'error');
+          }
+        });
+      });
+    });
+  }
+
   // --- Render: Enquete ---
   function renderEnquetePanel() {
     const poll = state.enquete;
@@ -1177,6 +1299,10 @@
     noticiasPage = 1;
     renderNoticiasList();
   });
+
+  // Comment Moderation Filters
+  document.getElementById('filter-comentario-search')?.addEventListener('input', renderComentariosList);
+  document.getElementById('filter-comentario-status')?.addEventListener('change', renderComentariosList);
 
   // News Modal
   document.getElementById('nm-tipo').addEventListener('change', syncNewsModalTypeUI);

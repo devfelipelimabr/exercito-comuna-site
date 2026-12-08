@@ -88,6 +88,7 @@ function createDefaultStore() {
     siteConfig: createDefaultSiteConfig(),
     alistamentos: [],
     noticias: [],
+    comentarios: [],
     enquete: {
       id: 'assembleia-prioridade-2026',
       ativa: true,
@@ -287,6 +288,24 @@ function loadStore() {
           }))
         : [],
       noticias: normalizedNoticias,
+      comentarios: Array.isArray(parsed.comentarios)
+        ? parsed.comentarios
+            .filter((c) => c && typeof c === 'object')
+            .map((c) => ({
+              id: c.id || crypto.randomUUID(),
+              noticiaId: String(c.noticiaId || ''),
+              noticiaSlug: String(c.noticiaSlug || ''),
+              noticiaTitulo: String(c.noticiaTitulo || ''),
+              nome: String(c.nome || '').trim().slice(0, 80),
+              cidade: String(c.cidade || '').trim().slice(0, 80),
+              mensagem: String(c.mensagem || '').trim().slice(0, 1500),
+              status:
+                c.status === 'aprovado' || c.status === 'rejeitado' ? c.status : 'pendente',
+              criadoEm: c.criadoEm || new Date().toISOString(),
+              moderadoEm: c.moderadoEm || null,
+              moderadoPor: c.moderadoPor || null,
+            }))
+        : [],
       enquete: parsed.enquete || defaults.enquete,
       enquetesHistorico: Array.isArray(parsed.enquetesHistorico) ? parsed.enquetesHistorico : [],
     };
@@ -311,6 +330,7 @@ function saveStore(data) {
 }
 
 let store = loadStore();
+const commentRateLimit = new Map();
 
 // --- Session Revocation & OAuth Single-Use State Stores ---
 const revokedSessionNonces = new Map(); // nonce -> expMs
@@ -589,6 +609,15 @@ function buildAdminOverview() {
 
   const usuarios = ensureAdminUsers(store.adminUsers);
   const totalUsuariosAtivos = usuarios.filter((u) => u.ativo).length;
+  const comentariosList = Array.isArray(store.comentarios) ? store.comentarios : [];
+  const comentariosPendentes = comentariosList.filter((c) => c.status === 'pendente').length;
+  const comentariosAprovados = comentariosList.filter((c) => c.status === 'aprovado').length;
+  const statusRank = { pendente: 0, aprovado: 1, rejeitado: 2 };
+  const comentariosSorted = [...comentariosList].sort((a, b) => {
+    const r = (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9);
+    if (r !== 0) return r;
+    return new Date(b.criadoEm || 0) - new Date(a.criadoEm || 0);
+  });
 
   return {
     ok: true,
@@ -597,6 +626,9 @@ function buildAdminOverview() {
       alistamentosUltimos7Dias: recentAlistamentos,
       noticiasPublicadas: publicadas,
       noticiasRascunho: rascunhos,
+      comentariosPendentes,
+      comentariosAprovados,
+      totalComentarios: comentariosList.length,
       totalVotosEnquete: totalVotos,
       enqueteAtiva: Boolean(poll && poll.ativa),
       alistamentoAberto: Boolean(store.siteConfig.alistamento.aberto),
@@ -609,6 +641,7 @@ function buildAdminOverview() {
     noticias: [...store.noticias].sort(
       (a, b) => new Date(b.publicadaEm || 0) - new Date(a.publicadaEm || 0)
     ),
+    comentarios: comentariosSorted,
     enquete: {
       id: poll.id,
       ativa: Boolean(poll.ativa),
@@ -799,6 +832,107 @@ async function handleApi(req, res, url) {
       .filter((n) => n.status !== 'rascunho')
       .sort((a, b) => new Date(b.publicadaEm || 0) - new Date(a.publicadaEm || 0));
     return sendJson(res, 200, { noticias: published });
+  }
+
+  // Public Community Comments on Autoral Articles
+  const commentRouteMatch = pathname.match(/^\/api\/noticias\/([^/]+)\/comentarios$/);
+  if (commentRouteMatch) {
+    let slug = '';
+    try {
+      slug = decodeURIComponent(commentRouteMatch[1]).trim();
+    } catch {
+      slug = '';
+    }
+    const noticia = store.noticias.find(
+      (n) => n.slug === slug && n.status !== 'rascunho' && n.tipo !== 'externa'
+    );
+    if (!noticia) {
+      return sendJson(res, 404, { ok: false, error: 'Reportagem não encontrada.' });
+    }
+
+    if (req.method === 'GET') {
+      const approved = (store.comentarios || [])
+        .filter((c) => c.noticiaId === noticia.id && c.status === 'aprovado')
+        .sort((a, b) => new Date(b.criadoEm || 0) - new Date(a.criadoEm || 0))
+        .map((c) => ({
+          id: c.id,
+          nome: c.nome,
+          cidade: c.cidade,
+          mensagem: c.mensagem,
+          criadoEm: c.criadoEm,
+        }));
+      return sendJson(res, 200, { ok: true, comentarios: approved });
+    }
+
+    if (req.method === 'POST') {
+      const ip = getClientIp(req);
+      const now = Date.now();
+      const windowMs = 10 * 60 * 1000;
+      const bucket = commentRateLimit.get(ip) || [];
+      const recent = bucket.filter((ts) => now - ts < windowMs);
+      if (recent.length >= 5) {
+        return sendJson(res, 429, {
+          ok: false,
+          error: 'Muitos comentários enviados em pouco tempo. Aguarde alguns minutos.',
+        });
+      }
+
+      try {
+        const body = await readJsonBody(req, 32 * 1024);
+        // Honeypot check (bots filling hidden field)
+        if (typeof body.website === 'string' && body.website.trim()) {
+          return sendJson(res, 201, {
+            ok: true,
+            message: 'Comentário enviado! Ele será publicado após aprovação da moderação.',
+          });
+        }
+
+        const nome = typeof body.nome === 'string' ? body.nome.trim() : '';
+        const cidade = typeof body.cidade === 'string' ? body.cidade.trim().slice(0, 80) : '';
+        const mensagem = typeof body.mensagem === 'string' ? body.mensagem.trim() : '';
+
+        if (nome.length < 2 || nome.length > 80) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'Informe seu nome ou apelido (entre 2 e 80 caracteres).',
+          });
+        }
+        if (mensagem.length < 5 || mensagem.length > 1500) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: 'O comentário deve ter entre 5 e 1500 caracteres.',
+          });
+        }
+
+        recent.push(now);
+        commentRateLimit.set(ip, recent);
+
+        if (!Array.isArray(store.comentarios)) store.comentarios = [];
+        const comment = {
+          id: crypto.randomUUID(),
+          noticiaId: noticia.id,
+          noticiaSlug: noticia.slug,
+          noticiaTitulo: noticia.titulo,
+          nome,
+          cidade,
+          mensagem,
+          status: 'pendente',
+          criadoEm: new Date().toISOString(),
+          moderadoEm: null,
+          moderadoPor: null,
+        };
+        store.comentarios.unshift(comment);
+        saveStore(store);
+
+        return sendJson(res, 201, {
+          ok: true,
+          message: 'Comentário enviado! Ele será publicado nesta página assim que for aprovado pela moderação.',
+        });
+      } catch (err) {
+        const code = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
+        return sendJson(res, code, { ok: false, error: 'Não foi possível enviar o comentário.' });
+      }
+    }
   }
 
   // --- Admin Auth Endpoints ---
@@ -1050,6 +1184,7 @@ async function handleApi(req, res, url) {
         adminUsers: store.adminUsers,
         alistamentos: store.alistamentos,
         noticias: store.noticias,
+        comentarios: store.comentarios || [],
         enquete: store.enquete,
         enquetesHistorico: store.enquetesHistorico,
       };
@@ -1294,6 +1429,40 @@ async function handleApi(req, res, url) {
 
       if (req.method === 'DELETE') {
         store.noticias.splice(idx, 1);
+        saveStore(store);
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    // --- Admin Comentários Moderation ---
+    if (pathname.startsWith('/api/admin/comentarios/')) {
+      const id = decodeURIComponent(pathname.replace('/api/admin/comentarios/', '')).trim();
+      if (!Array.isArray(store.comentarios)) store.comentarios = [];
+      const idx = store.comentarios.findIndex((c) => c.id === id);
+      if (idx === -1) {
+        return sendJson(res, 404, { ok: false, error: 'Comentário não encontrado.' });
+      }
+
+      if (req.method === 'PATCH') {
+        try {
+          const body = await readJsonBody(req, 16 * 1024);
+          const status = body.status;
+          if (!['aprovado', 'rejeitado', 'pendente'].includes(status)) {
+            return sendJson(res, 400, { ok: false, error: 'Status de moderação inválido.' });
+          }
+          const comment = store.comentarios[idx];
+          comment.status = status;
+          comment.moderadoEm = new Date().toISOString();
+          comment.moderadoPor = adminUser?.email || null;
+          saveStore(store);
+          return sendJson(res, 200, { ok: true, comentario: comment });
+        } catch {
+          return sendJson(res, 400, { ok: false, error: 'Dados inválidos.' });
+        }
+      }
+
+      if (req.method === 'DELETE') {
+        store.comentarios.splice(idx, 1);
         saveStore(store);
         return sendJson(res, 200, { ok: true });
       }
@@ -1712,6 +1881,76 @@ function renderArticlePageHtml(req, item, isDraftPreview = false) {
     `
     : '';
 
+  const approvedComments = (store.comentarios || [])
+    .filter((c) => c.noticiaId === item.id && c.status === 'aprovado')
+    .sort((a, b) => new Date(b.criadoEm || 0) - new Date(a.criadoEm || 0));
+
+  const commentsCountLabel =
+    approvedComments.length === 0
+      ? 'Nenhum comentário publicado ainda'
+      : approvedComments.length === 1
+      ? '1 comentário aprovado'
+      : `${approvedComments.length} comentários aprovados`;
+
+  const commentsListHtml = approvedComments.length
+    ? approvedComments
+        .map((c) => {
+          const cDate = formatDatePtBr(c.criadoEm);
+          return `
+            <article class="comment-card">
+              <div class="comment-card-head">
+                <span class="comment-author">${escapeHtml(c.nome)}${c.cidade ? ` <span class="comment-city">· ${escapeHtml(c.cidade)}</span>` : ''}</span>
+                ${cDate ? `<time class="comment-date" datetime="${escapeHtml(c.criadoEm || '')}">${escapeHtml(cDate)}</time>` : ''}
+              </div>
+              <p class="comment-body">${escapeHtml(c.mensagem)}</p>
+            </article>
+          `;
+        })
+        .join('')
+    : '<div class="comments-empty">Seja o primeiro da comunidade a comentar esta reportagem.</div>';
+
+  const commentsSectionHtml = !isDraftPreview
+    ? `
+      <section id="comentarios" class="article-comments" aria-labelledby="comentarios-heading">
+        <div class="comments-head">
+          <h2 id="comentarios-heading" class="comments-title">Comentários da comunidade</h2>
+          <p class="comments-count">${escapeHtml(commentsCountLabel)}</p>
+        </div>
+
+        <div id="comments-list" class="comments-list">
+          ${commentsListHtml}
+        </div>
+
+        <div class="comment-form-box">
+          <p class="comment-form-title">Deixe seu comentário</p>
+          <p class="comment-form-note">Os comentários enviados passam pela moderação e são publicados neste espaço assim que aprovados.</p>
+          <form id="comment-form" class="comment-form" data-slug="${escapeHtml(item.slug)}" novalidate>
+            <input id="comment-website" class="comment-hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+            <div class="comment-form-row">
+              <div class="comment-field">
+                <label for="comment-nome">Nome ou apelido *</label>
+                <input id="comment-nome" class="comment-input" type="text" required minlength="2" maxlength="80" placeholder="Como você quer aparecer">
+              </div>
+              <div class="comment-field">
+                <label for="comment-cidade">Cidade / Bairro (opcional)</label>
+                <input id="comment-cidade" class="comment-input" type="text" maxlength="80" placeholder="Ex.: São Paulo — SP">
+              </div>
+            </div>
+            <div class="comment-field">
+              <label for="comment-mensagem">Seu comentário *</label>
+              <textarea id="comment-mensagem" class="comment-textarea" required minlength="5" maxlength="1500" placeholder="Compartilhe seu relato, opinião ou contribuição sobre esta pauta..."></textarea>
+            </div>
+            <div class="comment-form-actions">
+              <span id="comment-char-count" class="comment-char-count">0/1500</span>
+              <button id="comment-submit-btn" class="share-btn is-primary" type="submit">ENVIAR COMENTÁRIO</button>
+            </div>
+            <p id="comment-feedback" class="comment-feedback" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </section>
+    `
+    : '';
+
   const shareText = `${item.titulo} — Exército Comuna`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${shareText}\n${canonicalUrl}`)}`;
   const telegramHref = `https://t.me/share/url?url=${encodeURIComponent(canonicalUrl)}&text=${encodeURIComponent(shareText)}`;
@@ -1763,6 +2002,8 @@ function renderArticlePageHtml(req, item, isDraftPreview = false) {
         </div>
         <p id="share-feedback" class="share-feedback" role="status" aria-live="polite"></p>
       </section>
+
+      ${commentsSectionHtml}
     </article>
   `;
 
